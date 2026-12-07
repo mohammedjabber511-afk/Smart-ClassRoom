@@ -14,9 +14,9 @@ from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./smart_classroom.db").strip()
 
-for prefix in ("postgres://", "postgresql+psycopg://", "postgresql+psycopg2://"):
+for prefix in ("postgresql+psycopg2://", "postgresql+psycopg://", "postgresql://", "postgres://"):
     if DATABASE_URL.startswith(prefix):
-        DATABASE_URL = "postgresql://" + DATABASE_URL[len(prefix):]
+        DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len(prefix):]
         break
 
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
