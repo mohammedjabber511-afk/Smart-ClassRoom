@@ -575,16 +575,25 @@ tr:last-child td {
 
 .media-actions-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
-  flex-wrap: wrap;
+  width: 100%;
 }
 
-.media-file-label {
+.media-actions-row > .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 10px;
+  font-size: 0.85rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
+}
+
+.media-file-label {
   margin: 0;
+  cursor: pointer;
 }
 
 .recording-active {
@@ -752,3 +761,4 @@ tr:last-child td {
   font-weight: 600;
   margin-top: 40px;
 }
+```[cite: 8]
