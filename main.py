@@ -718,3 +718,39 @@ def add_reply(
     db.add(new_reply)
     db.commit()
     return {"ok": True, "questions": serialize_forum_for_subject(db, item.subject)}
+
+
+@app.delete("/api/forum/questions/{question_id}")
+def delete_question(
+    question_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
+):
+    question = db.query(ForumQuestion).filter(ForumQuestion.id == question_id).first()
+    if not question:
+        raise HTTPException(status_code=404, detail="السؤال غير موجود")
+
+    subject = question.subject
+    db.delete(question)
+    db.commit()
+    return {"ok": True, "questions": serialize_forum_for_subject(db, subject)}
+
+
+@app.delete("/api/forum/replies/{reply_id}")
+def delete_reply(
+    reply_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
+):
+    reply = db.query(ForumReply).filter(ForumReply.id == reply_id).first()
+    if not reply:
+        raise HTTPException(status_code=404, detail="الرد غير موجود")
+
+    parent_question = (
+        db.query(ForumQuestion).filter(ForumQuestion.id == reply.question_id).first()
+    )
+    subject = parent_question.subject if parent_question else ""
+
+    db.delete(reply)
+    db.commit()
+    return {"ok": True, "questions": serialize_forum_for_subject(db, subject)}
