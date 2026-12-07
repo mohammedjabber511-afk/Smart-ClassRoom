@@ -148,26 +148,38 @@ def seed_initial_data():
     try:
         ensure_temp_owner(db)
 
-        if not db.query(RoomState).first():
-            legacy_data = {}
-            if LEGACY_JSON_PATH.exists():
-                try:
-                    legacy_data = json.loads(LEGACY_JSON_PATH.read_text(encoding="utf-8"))
-                except Exception:
-                    legacy_data = {}
+        legacy_data = {}
+        if LEGACY_JSON_PATH.exists():
+            try:
+                legacy_data = json.loads(LEGACY_JSON_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                legacy_data = {}
 
-            room_info = legacy_data.get("room", {})
+        room_info = legacy_data.get("room", {})
+        default_temp = room_info.get("temperature", 24)
+        default_brightness = room_info.get("brightness", 80)
+        default_attendance = room_info.get("attendance_count", 34)
+        default_total = room_info.get("total_students", 34)
+        default_fan = room_info.get("fan_mode", "auto")
+        default_light = room_info.get("light_mode", "auto")
+
+        existing_room = db.query(RoomState).first()
+        if not existing_room:
             db.add(
                 RoomState(
-                    temperature=room_info.get("temperature", 24),
-                    brightness=room_info.get("brightness", 80),
-                    attendance_count=room_info.get("attendance_count", 34),
-                    total_students=room_info.get("total_students", 34),
-                    fan_mode=room_info.get("fan_mode", "auto"),
-                    light_mode=room_info.get("light_mode", "auto"),
+                    temperature=default_temp,
+                    brightness=default_brightness,
+                    attendance_count=default_attendance,
+                    total_students=default_total,
+                    fan_mode=default_fan,
+                    light_mode=default_light,
                 )
             )
+        else:
+            existing_room.attendance_count = default_attendance
+            existing_room.total_students = default_total
 
+        if not db.query(ForumQuestion).first():
             legacy_forum = legacy_data.get("forum", {})
             for subj, questions_list in legacy_forum.items():
                 if isinstance(questions_list, list):
@@ -431,7 +443,7 @@ def get_state(db: Session = Depends(get_db)):
         "room": {
             "temperature": room.temperature if room else 24,
             "brightness": room.brightness if room else 80,
-            "attendance_count": room.attendance_count if room else 31,
+            "attendance_count": room.attendance_count if room else 34,
             "total_students": room.total_students if room else 34,
             "fan_mode": room.fan_mode if room else "auto",
             "light_mode": room.light_mode if room else "auto",
