@@ -29,7 +29,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="2.6.0")
+app = FastAPI(title="Smart Classroom API", version="2.7.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -55,6 +55,43 @@ DEFAULT_SUBJECT_NAMES = [
     "برمجة",
     "تربية دينية إسلامية",
     "تربية دينية مسيحية",
+]
+
+DEFAULT_ROSTER_STUDENTS = [
+    (1, "ابراهيم روماني خليفه غبريال ميخائيل"),
+    (2, "ادم كريم محمد اسماعيل محمد"),
+    (3, "احمد ربيعي خلف فتحي حماد"),
+    (4, "احمد محمود حسن محمد"),
+    (5, "بدر عبد الفتاح محمد عبد الفتاح محمد"),
+    (6, "جورج فادي شكري بدروس عطيه"),
+    (7, "حلمي احمد الدسوقي عزام"),
+    (8, "حمزه مصطفي عدلي سيد لملوم"),
+    (9, "روبير سمير ادوارد يوسف اسحق"),
+    (10, "زياد احمد عبد المجيد عبد المجيد"),
+    (11, "زياد احمد فهمي موسي موسي"),
+    (12, "زياد محمد صلاح الشربيني المرسي 👑"),
+    (13, "عبد الرحمن احمد عبد التواب"),
+    (14, "عبد الرحمن محمد عبد الرحمن احمد"),
+    (15, "عبد الله اسماعيل عبد الله اسماعيل البربري"),
+    (16, "عمار شريف السيد"),
+    (17, "عمر عبد الرحمن احمد عبد الرحمن احمد زيدان طاحون"),
+    (18, "عماد الدين عصام سالم عبد المجيد"),
+    (19, "لؤي ايهاب محمد عبد الحميد"),
+    (20, "مازن احمد محمد عبد الراضي محمد"),
+    (21, "محمد احمد كمال عرابي"),
+    (22, "محمد جابر عبد الله عبد المطلب 👑"),
+    (23, "محمد محمود محمد عبد العظيم 👑"),
+    (24, "محمود احمد رجب محمود عبد النبي"),
+    (25, "مصطفى عبد الرزاق"),
+    (26, "مصطفي درويش محمد درويش"),
+    (27, "مصطفي صبري عبد الرحيم ابراهيم"),
+    (28, "معاذ عمرو محروس حسن سعد"),
+    (29, "مينا ملاك عادل فخري اسكروس"),
+    (30, "ياسين احمد خلف ابو الفضل"),
+    (31, "ياسين عماد عبد عبد الفتاح"),
+    (32, "يحي محمود محمد كامل"),
+    (33, "يوسف صبري دسوقي حسن"),
+    (34, "يوسف محسن شعبان محمد"),
 ]
 
 BOOTSTRAP_OWNER_EMAIL = os.getenv("BOOTSTRAP_OWNER_EMAIL", "temp.owner@smartclassroom.com")
@@ -107,6 +144,10 @@ class StudentCreate(BaseModel):
     is_present: bool = True
 
 
+class AttendanceUpdateRequest(BaseModel):
+    is_present: bool
+
+
 def serialize_user(user: User) -> dict:
     return {
         "id": user.id,
@@ -142,11 +183,55 @@ def ensure_temp_owner(db: Session):
     db.commit()
 
 
+def ensure_default_roster(db: Session):
+    existing_seats = {
+        row[0] for row in db.query(StudentRecord.seat_number).all()
+    }
+    added = False
+    for seat_num, student_name in DEFAULT_ROSTER_STUDENTS:
+        if seat_num not in existing_seats:
+            db.add(
+                StudentRecord(
+                    seat_number=seat_num,
+                    full_name=student_name,
+                    email=None,
+                    is_present=True,
+                )
+            )
+            added = True
+    if added:
+        db.commit()
+
+
+def recalculate_room_attendance(db: Session) -> RoomState:
+    room = db.query(RoomState).first()
+    roster_students = db.query(StudentRecord).all()
+    present_count = sum(1 for s in roster_students if s.is_present)
+    total_count = max(len(roster_students), len(DEFAULT_ROSTER_STUDENTS))
+
+    if not room:
+        room = RoomState(
+            temperature=24,
+            brightness=80,
+            attendance_count=present_count,
+            total_students=total_count,
+            fan_mode="auto",
+            light_mode="auto",
+        )
+        db.add(room)
+    else:
+        room.attendance_count = present_count
+        room.total_students = total_count
+
+    return room
+
+
 def seed_initial_data():
     init_db()
     db = SessionLocal()
     try:
         ensure_temp_owner(db)
+        ensure_default_roster(db)
 
         legacy_data = {}
         if LEGACY_JSON_PATH.exists():
@@ -158,10 +243,11 @@ def seed_initial_data():
         room_info = legacy_data.get("room", {})
         default_temp = room_info.get("temperature", 24)
         default_brightness = room_info.get("brightness", 80)
-        default_attendance = room_info.get("attendance_count", 34)
-        default_total = room_info.get("total_students", 34)
         default_fan = room_info.get("fan_mode", "auto")
         default_light = room_info.get("light_mode", "auto")
+
+        present_count = sum(1 for s in db.query(StudentRecord).all() if s.is_present)
+        default_total = max(len(DEFAULT_ROSTER_STUDENTS), room_info.get("total_students", 34))
 
         existing_room = db.query(RoomState).first()
         if not existing_room:
@@ -169,14 +255,14 @@ def seed_initial_data():
                 RoomState(
                     temperature=default_temp,
                     brightness=default_brightness,
-                    attendance_count=default_attendance,
+                    attendance_count=present_count,
                     total_students=default_total,
                     fan_mode=default_fan,
                     light_mode=default_light,
                 )
             )
         else:
-            existing_room.attendance_count = default_attendance
+            existing_room.attendance_count = present_count
             existing_room.total_students = default_total
 
         if not db.query(ForumQuestion).first():
@@ -352,6 +438,7 @@ def add_student_owner_only(
         is_present=payload.is_present,
     )
     db.add(student)
+    recalculate_room_attendance(db)
     db.commit()
     db.refresh(student)
     return {
@@ -362,6 +449,55 @@ def add_student_owner_only(
             "full_name": student.full_name,
             "email": student.email,
             "is_present": student.is_present,
+        },
+    }
+
+
+@app.patch("/api/students/{seat_number}/attendance")
+def update_student_attendance(
+    seat_number: int,
+    payload: AttendanceUpdateRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("owner", "admin")),
+):
+    student = (
+        db.query(StudentRecord).filter(StudentRecord.seat_number == seat_number).first()
+    )
+    if not student:
+        roster_map = dict(DEFAULT_ROSTER_STUDENTS)
+        default_name = roster_map.get(seat_number)
+        if not default_name:
+            raise HTTPException(status_code=404, detail="الطالب غير موجود")
+        student = StudentRecord(
+            seat_number=seat_number,
+            full_name=default_name,
+            email=None,
+            is_present=payload.is_present,
+        )
+        db.add(student)
+    else:
+        student.is_present = payload.is_present
+
+    room = recalculate_room_attendance(db)
+    db.commit()
+    db.refresh(student)
+    db.refresh(room)
+
+    return {
+        "ok": True,
+        "student": {
+            "id": student.id,
+            "seat_number": student.seat_number,
+            "full_name": student.full_name,
+            "is_present": student.is_present,
+        },
+        "room": {
+            "temperature": room.temperature,
+            "brightness": room.brightness,
+            "attendance_count": room.attendance_count,
+            "total_students": room.total_students,
+            "fan_mode": room.fan_mode,
+            "light_mode": room.light_mode,
         },
     }
 
@@ -408,8 +544,8 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "2.6.0",
-        "database": "SQLAlchemy + SQLite",
+        "version": "2.7.0",
+        "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
 
@@ -418,6 +554,7 @@ def root():
 def get_state(db: Session = Depends(get_db)):
     room = db.query(RoomState).first()
     all_questions = db.query(ForumQuestion).order_by(ForumQuestion.id.asc()).all()
+    roster_students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
 
     forum_dict = {subj: [] for subj in DEFAULT_SUBJECT_NAMES}
     for q in all_questions:
@@ -439,6 +576,15 @@ def get_state(db: Session = Depends(get_db)):
             }
         )
 
+    students_attendance = [
+        {
+            "seat_number": s.seat_number,
+            "full_name": s.full_name,
+            "is_present": s.is_present,
+        }
+        for s in roster_students
+    ]
+
     return {
         "room": {
             "temperature": room.temperature if room else 24,
@@ -448,6 +594,7 @@ def get_state(db: Session = Depends(get_db)):
             "fan_mode": room.fan_mode if room else "auto",
             "light_mode": room.light_mode if room else "auto",
         },
+        "students_attendance": students_attendance,
         "forum": forum_dict,
     }
 
