@@ -12,12 +12,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./smart_classroom.db")
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./smart_classroom.db").strip()
 
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
-elif DATABASE_URL.startswith("postgresql+psycopg://"):
-    DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql://", 1)
+for prefix in ("postgres://", "postgresql+psycopg://", "postgresql+psycopg2://"):
+    if DATABASE_URL.startswith(prefix):
+        DATABASE_URL = "postgresql://" + DATABASE_URL[len(prefix):]
+        break
 
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
