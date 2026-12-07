@@ -29,7 +29,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="2.7.0")
+app = FastAPI(title="Smart Classroom API", version="2.8.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -42,6 +42,8 @@ app.add_middleware(
 LEGACY_JSON_PATH = Path(__file__).parent / "classroom_data.json"
 
 RoleType = Literal["owner", "admin", "teacher", "student"]
+
+MAX_MEDIA_DATA_LENGTH = 4_500_000
 
 DEFAULT_SUBJECT_NAMES = [
     "لغة عربية",
@@ -126,7 +128,9 @@ class QuestionCreate(BaseModel):
     subject: str
     author: Optional[str] = None
     title: str = Field(..., min_length=1)
-    body: str = Field(..., min_length=1)
+    body: Optional[str] = ""
+    image_data: Optional[str] = None
+    audio_data: Optional[str] = None
 
 
 class ReplyCreate(BaseModel):
@@ -134,7 +138,9 @@ class ReplyCreate(BaseModel):
     question_index: int
     author: Optional[str] = None
     is_teacher: Optional[bool] = None
-    text: str = Field(..., min_length=1)
+    text: Optional[str] = ""
+    image_data: Optional[str] = None
+    audio_data: Optional[str] = None
 
 
 class StudentCreate(BaseModel):
@@ -146,6 +152,19 @@ class StudentCreate(BaseModel):
 
 class AttendanceUpdateRequest(BaseModel):
     is_present: bool
+
+
+def _validate_media_data(value: Optional[str], expected_prefix: str, label: str) -> Optional[str]:
+    if not value:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if not cleaned.startswith(expected_prefix):
+        raise HTTPException(status_code=400, detail=f"صيغة {label} غير مدعومة")
+    if len(cleaned) > MAX_MEDIA_DATA_LENGTH:
+        raise HTTPException(status_code=400, detail=f"حجم {label} كبير جداً")
+    return cleaned
 
 
 def serialize_user(user: User) -> dict:
@@ -275,6 +294,8 @@ def seed_initial_data():
                             author=q.get("author", "طالب"),
                             title=q.get("title", "سؤال"),
                             body=q.get("body", ""),
+                            image_data=q.get("imageData"),
+                            audio_data=q.get("audioData"),
                         )
                         db.add(new_q)
                         db.flush()
@@ -286,6 +307,8 @@ def seed_initial_data():
                                     author=r.get("author", "مستخدم"),
                                     is_teacher=bool(r.get("isTeacher", False)),
                                     text=r.get("text", ""),
+                                    image_data=r.get("imageData"),
+                                    audio_data=r.get("audioData"),
                                 )
                             )
 
@@ -299,6 +322,28 @@ def on_startup():
     seed_initial_data()
 
 
+def serialize_forum_question(q: ForumQuestion) -> dict:
+    return {
+        "id": q.id,
+        "author": q.author,
+        "title": q.title,
+        "body": q.body,
+        "imageData": q.image_data,
+        "audioData": q.audio_data,
+        "replies": [
+            {
+                "id": r.id,
+                "author": r.author,
+                "isTeacher": r.is_teacher,
+                "text": r.text,
+                "imageData": r.image_data,
+                "audioData": r.audio_data,
+            }
+            for r in q.replies
+        ],
+    }
+
+
 def serialize_forum_for_subject(db: Session, subject: str):
     questions = (
         db.query(ForumQuestion)
@@ -306,24 +351,7 @@ def serialize_forum_for_subject(db: Session, subject: str):
         .order_by(ForumQuestion.id.asc())
         .all()
     )
-    return [
-        {
-            "id": q.id,
-            "author": q.author,
-            "title": q.title,
-            "body": q.body,
-            "replies": [
-                {
-                    "id": r.id,
-                    "author": r.author,
-                    "isTeacher": r.is_teacher,
-                    "text": r.text,
-                }
-                for r in q.replies
-            ],
-        }
-        for q in questions
-    ]
+    return [serialize_forum_question(q) for q in questions]
 
 
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
@@ -544,7 +572,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "2.7.0",
+        "version": "2.8.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
@@ -558,23 +586,7 @@ def get_state(db: Session = Depends(get_db)):
 
     forum_dict = {subj: [] for subj in DEFAULT_SUBJECT_NAMES}
     for q in all_questions:
-        forum_dict.setdefault(q.subject, []).append(
-            {
-                "id": q.id,
-                "author": q.author,
-                "title": q.title,
-                "body": q.body,
-                "replies": [
-                    {
-                        "id": r.id,
-                        "author": r.author,
-                        "isTeacher": r.is_teacher,
-                        "text": r.text,
-                    }
-                    for r in q.replies
-                ],
-            }
-        )
+        forum_dict.setdefault(q.subject, []).append(serialize_forum_question(q))
 
     students_attendance = [
         {
@@ -638,6 +650,16 @@ def add_question(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
+    clean_body = (item.body or "").strip()
+    clean_image = _validate_media_data(item.image_data, "data:image/", "الصورة")
+    clean_audio = _validate_media_data(item.audio_data, "data:audio/", "التسجيل الصوتي")
+
+    if not clean_body and not clean_image and not clean_audio:
+        raise HTTPException(
+            status_code=400,
+            detail="يجب كتابة نص السؤال أو إرفاق صورة أو تسجيل صوتي",
+        )
+
     author_name = (
         current_user.full_name
         if current_user
@@ -647,7 +669,9 @@ def add_question(
         subject=item.subject.strip(),
         author=author_name,
         title=item.title.strip(),
-        body=item.body.strip(),
+        body=clean_body,
+        image_data=clean_image,
+        audio_data=clean_audio,
     )
     db.add(new_q)
     db.commit()
@@ -660,6 +684,16 @@ def add_reply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner", "admin", "teacher")),
 ):
+    clean_text = (item.text or "").strip()
+    clean_image = _validate_media_data(item.image_data, "data:image/", "الصورة")
+    clean_audio = _validate_media_data(item.audio_data, "data:audio/", "التسجيل الصوتي")
+
+    if not clean_text and not clean_image and not clean_audio:
+        raise HTTPException(
+            status_code=400,
+            detail="يجب كتابة رد أو إرفاق صورة أو تسجيل صوتي",
+        )
+
     questions = (
         db.query(ForumQuestion)
         .filter(ForumQuestion.subject == item.subject)
@@ -677,7 +711,9 @@ def add_reply(
         question_id=target_question.id,
         author=author_name,
         is_teacher=is_teacher_flag,
-        text=item.text.strip(),
+        text=clean_text,
+        image_data=clean_image,
+        audio_data=clean_audio,
     )
     db.add(new_reply)
     db.commit()
