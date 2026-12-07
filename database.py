@@ -9,6 +9,7 @@ from sqlalchemy import (
     Text,
     DateTime,
     ForeignKey,
+    text,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
@@ -97,6 +98,8 @@ class ForumQuestion(Base):
     author = Column(String(100), nullable=False)
     title = Column(String(255), nullable=False)
     body = Column(Text, nullable=False)
+    image_data = Column(Text, nullable=True)
+    audio_data = Column(Text, nullable=True)
 
     replies = relationship("ForumReply", back_populates="question", cascade="all, delete-orphan")
 
@@ -109,12 +112,30 @@ class ForumReply(Base):
     author = Column(String(100), nullable=False)
     is_teacher = Column(Boolean, default=False)
     text = Column(Text, nullable=False)
+    image_data = Column(Text, nullable=True)
+    audio_data = Column(Text, nullable=True)
 
     question = relationship("ForumQuestion", back_populates="replies")
 
 
+def _ensure_forum_media_columns():
+    alter_statements = [
+        "ALTER TABLE forum_questions ADD COLUMN image_data TEXT",
+        "ALTER TABLE forum_questions ADD COLUMN audio_data TEXT",
+        "ALTER TABLE forum_replies ADD COLUMN image_data TEXT",
+        "ALTER TABLE forum_replies ADD COLUMN audio_data TEXT",
+    ]
+    for stmt in alter_statements:
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(stmt))
+        except Exception:
+            pass
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
+    _ensure_forum_media_columns()
 
 
 def get_db():
