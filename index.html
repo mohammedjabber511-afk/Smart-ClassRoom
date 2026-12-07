@@ -346,7 +346,7 @@
       <div class="forum-layout">
         <form id="questionForm" class="question-box">
           <h2 id="activeSubjectHeading">أسئلة مادة: لغة عربية</h2>
-          <p class="muted">أضف سؤالك في هذه المادة ليظهر لباقي الطلاب والمدرس.</p>
+          <p class="muted">أضف سؤالك بالكتابة أو بصورة أو بتسجيل صوتي.</p>
 
           <label for="authorInput">الاسم</label>
           <input id="authorInput" class="input-field" type="text" placeholder="اكتب اسمك" required />
@@ -355,7 +355,37 @@
           <input id="questionTitleInput" class="input-field" type="text" placeholder="مثال: استفسار عن قاعدة أو درس" required />
 
           <label for="questionBodyInput">تفاصيل السؤال</label>
-          <textarea id="questionBodyInput" class="textarea-field" rows="3" placeholder="اكتب سؤالك بوضوح..." required></textarea>
+          <textarea id="questionBodyInput" class="textarea-field" rows="3" placeholder="اكتب سؤالك بوضوح (أو أرفق صورة / فويس)..."></textarea>
+
+          <div class="media-attach-box">
+            <div class="media-actions-row">
+              <label class="btn btn-secondary media-file-label" for="questionImageInput">
+                إرفاق صورة
+              </label>
+              <input id="questionImageInput" type="file" accept="image/*" class="hidden" />
+
+              <button id="questionRecordBtn" class="btn btn-secondary" type="button">
+                تسجيل فويس
+              </button>
+
+              <label class="btn btn-secondary media-file-label" for="questionAudioFileInput">
+                ملف صوتي
+              </label>
+              <input id="questionAudioFileInput" type="file" accept="audio/*" class="hidden" />
+            </div>
+
+            <div id="questionRecordStatus" class="record-status hidden"></div>
+
+            <div id="questionImagePreviewWrap" class="media-preview-wrap hidden">
+              <img id="questionImagePreview" class="forum-media-image" alt="معاينة الصورة" />
+              <button id="removeQuestionImageBtn" class="btn btn-secondary btn-sm" type="button">حذف الصورة</button>
+            </div>
+
+            <div id="questionAudioPreviewWrap" class="media-preview-wrap hidden">
+              <audio id="questionAudioPreview" class="forum-media-audio" controls></audio>
+              <button id="removeQuestionAudioBtn" class="btn btn-secondary btn-sm" type="button">حذف الفويس</button>
+            </div>
+          </div>
 
           <button class="btn btn-primary" type="submit">نشر السؤال</button>
         </form>
