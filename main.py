@@ -57,7 +57,7 @@ DEFAULT_SUBJECT_NAMES = [
     "تربية دينية مسيحية",
 ]
 
-BOOTSTRAP_OWNER_EMAIL = os.getenv("BOOTSTRAP_OWNER_EMAIL", "temp-owner@smartclassroom.local")
+BOOTSTRAP_OWNER_EMAIL = os.getenv("BOOTSTRAP_OWNER_EMAIL", "temp.owner@smartclassroom.com")
 BOOTSTRAP_OWNER_PASSWORD = os.getenv("BOOTSTRAP_OWNER_PASSWORD", "TempOwner#2026")
 
 
