@@ -243,6 +243,20 @@ document.addEventListener("DOMContentLoaded", () => {
   const questionBodyInput = document.getElementById("questionBodyInput");
   const questionsList = document.getElementById("questionsList");
 
+  const questionImageInput = document.getElementById("questionImageInput");
+  const questionRecordBtn = document.getElementById("questionRecordBtn");
+  const questionAudioFileInput = document.getElementById("questionAudioFileInput");
+  const questionRecordStatus = document.getElementById("questionRecordStatus");
+  const questionImagePreviewWrap = document.getElementById("questionImagePreviewWrap");
+  const questionImagePreview = document.getElementById("questionImagePreview");
+  const removeQuestionImageBtn = document.getElementById("removeQuestionImageBtn");
+  const questionAudioPreviewWrap = document.getElementById("questionAudioPreviewWrap");
+  const questionAudioPreview = document.getElementById("questionAudioPreview");
+  const removeQuestionAudioBtn = document.getElementById("removeQuestionAudioBtn");
+
+  let questionPendingImage = "";
+  let questionPendingAudio = "";
+
   let activeSubject = "لغة عربية";
   let forumData = {};
   curriculumData.forEach((item) => {
@@ -323,6 +337,243 @@ document.addEventListener("DOMContentLoaded", () => {
       headers.Authorization = `Bearer ${authToken}`;
     }
     return headers;
+  }
+
+  function compressImageFileToDataURL(file, maxSide = 1280, quality = 0.8) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("فشل قراءة الصورة"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("ملف الصورة غير صالح"));
+        img.onload = () => {
+          let width = img.width;
+          let height = img.height;
+          if (width > maxSide || height > maxSide) {
+            if (width >= height) {
+              height = Math.round((height * maxSide) / width);
+              width = maxSide;
+            } else {
+              width = Math.round((width * maxSide) / height);
+              height = maxSide;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function readBlobAsDataURL(blob, maxBytes = 3_200_000) {
+    return new Promise((resolve, reject) => {
+      if (!blob) {
+        reject(new Error("لا يوجد ملف صوتي"));
+        return;
+      }
+      if (blob.size > maxBytes) {
+        reject(new Error("حجم الملف الصوتي كبير جداً (الحد الأقصى 3 ميجابايت)"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("فشل قراءة الملف الصوتي"));
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function formatSeconds(sec) {
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function createVoiceRecorderController({ recordBtn, statusEl, onRecorded }) {
+    let mediaRecorder = null;
+    let mediaStream = null;
+    let audioChunks = [];
+    let timerInterval = null;
+    let secondsElapsed = 0;
+
+    function stopStreamTracks() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+    }
+
+    function resetRecordingUI() {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      secondsElapsed = 0;
+      if (recordBtn) {
+        recordBtn.textContent = "تسجيل فويس";
+        recordBtn.classList.remove("recording-active");
+      }
+      if (statusEl) {
+        statusEl.textContent = "";
+        statusEl.classList.add("hidden");
+      }
+    }
+
+    async function toggleRecording() {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("المتصفح لا يدعم تسجيل الصوت المباشر. يمكنك رفع ملف صوتي بدلاً من ذلك.");
+        return;
+      }
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(mediaStream);
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            audioChunks.push(event.data);
+          }
+        };
+
+        mediaRecorder.onstop = async () => {
+          const mimeType = mediaRecorder?.mimeType || "audio/webm";
+          const audioBlob = new Blob(audioChunks, { type: mimeType });
+          stopStreamTracks();
+          resetRecordingUI();
+          try {
+            const dataUrl = await readBlobAsDataURL(audioBlob);
+            onRecorded(dataUrl);
+          } catch (err) {
+            alert(err.message || "تعذر حفظ التسجيل الصوتي");
+          }
+        };
+
+        mediaRecorder.start();
+        secondsElapsed = 0;
+        if (recordBtn) {
+          recordBtn.textContent = "إيقاف التسجيل";
+          recordBtn.classList.add("recording-active");
+        }
+        if (statusEl) {
+          statusEl.textContent = `جاري التسجيل... ${formatSeconds(secondsElapsed)}`;
+          statusEl.classList.remove("hidden");
+        }
+
+        timerInterval = setInterval(() => {
+          secondsElapsed += 1;
+          if (statusEl) {
+            statusEl.textContent = `جاري التسجيل... ${formatSeconds(secondsElapsed)}`;
+          }
+          if (secondsElapsed >= 90 && mediaRecorder && mediaRecorder.state === "recording") {
+            mediaRecorder.stop();
+          }
+        }, 1000);
+      } catch (_) {
+        stopStreamTracks();
+        resetRecordingUI();
+        alert("تعذر الوصول إلى المايكروفون. تأكد من السماح بإذن المايكروفون في المتصفح.");
+      }
+    }
+
+    if (recordBtn) {
+      recordBtn.addEventListener("click", toggleRecording);
+    }
+
+    return {
+      cancelIfRecording() {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.ondataavailable = null;
+          mediaRecorder.onstop = null;
+          mediaRecorder.stop();
+        }
+        stopStreamTracks();
+        resetRecordingUI();
+      }
+    };
+  }
+
+  function updateQuestionMediaPreviews() {
+    if (questionImagePreviewWrap && questionImagePreview) {
+      if (questionPendingImage) {
+        questionImagePreview.src = questionPendingImage;
+        questionImagePreviewWrap.classList.remove("hidden");
+      } else {
+        questionImagePreview.removeAttribute("src");
+        questionImagePreviewWrap.classList.add("hidden");
+      }
+    }
+
+    if (questionAudioPreviewWrap && questionAudioPreview) {
+      if (questionPendingAudio) {
+        questionAudioPreview.src = questionPendingAudio;
+        questionAudioPreviewWrap.classList.remove("hidden");
+      } else {
+        questionAudioPreview.removeAttribute("src");
+        questionAudioPreviewWrap.classList.add("hidden");
+      }
+    }
+  }
+
+  const questionRecorder = createVoiceRecorderController({
+    recordBtn: questionRecordBtn,
+    statusEl: questionRecordStatus,
+    onRecorded: (audioDataUrl) => {
+      questionPendingAudio = audioDataUrl;
+      updateQuestionMediaPreviews();
+    }
+  });
+
+  if (questionImageInput) {
+    questionImageInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        questionPendingImage = await compressImageFileToDataURL(file);
+        updateQuestionMediaPreviews();
+      } catch (err) {
+        alert(err.message || "تعذر تحميل الصورة");
+      } finally {
+        questionImageInput.value = "";
+      }
+    });
+  }
+
+  if (questionAudioFileInput) {
+    questionAudioFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        questionPendingAudio = await readBlobAsDataURL(file);
+        updateQuestionMediaPreviews();
+      } catch (err) {
+        alert(err.message || "تعذر تحميل الملف الصوتي");
+      } finally {
+        questionAudioFileInput.value = "";
+      }
+    });
+  }
+
+  if (removeQuestionImageBtn) {
+    removeQuestionImageBtn.addEventListener("click", () => {
+      questionPendingImage = "";
+      updateQuestionMediaPreviews();
+    });
+  }
+
+  if (removeQuestionAudioBtn) {
+    removeQuestionAudioBtn.addEventListener("click", () => {
+      questionPendingAudio = "";
+      updateQuestionMediaPreviews();
+    });
   }
 
   function applyRolePermissionsUI() {
@@ -439,7 +690,7 @@ document.addEventListener("DOMContentLoaded", () => {
             });
             const patchData = await patchRes.json().catch(() => ({}));
             if (!patchRes.ok) {
-              alert(extractErrorMessage(patchData, ""));
+              alert(extractErrorMessage(patchData, "تعذر تحديث الدور"));
               return;
             }
             if (currentUser && currentUser.id === u.id && patchData.user) {
@@ -449,7 +700,7 @@ document.addEventListener("DOMContentLoaded", () => {
               loadOwnerUsers();
             }
           } catch (_) {
-            alert("");
+            alert("تعذر الاتصال بالسيرفر");
           }
         });
 
@@ -521,7 +772,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        loginErrorMsg.textContent = extractErrorMessage(data, "");
+        loginErrorMsg.textContent = extractErrorMessage(data, "بيانات الدخول غير صحيحة");
         return;
       }
 
@@ -531,7 +782,7 @@ document.addEventListener("DOMContentLoaded", () => {
       applyRolePermissionsUI();
       syncWithBackend();
     } catch (_) {
-      loginErrorMsg.textContent = "";
+      loginErrorMsg.textContent = "تعذر الاتصال بالسيرفر";
     }
   });
 
@@ -551,7 +802,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        signupErrorMsg.textContent = extractErrorMessage(data, "");
+        signupErrorMsg.textContent = extractErrorMessage(data, "تعذر إنشاء الحساب");
         return;
       }
 
@@ -561,7 +812,7 @@ document.addEventListener("DOMContentLoaded", () => {
       applyRolePermissionsUI();
       syncWithBackend();
     } catch (_) {
-      signupErrorMsg.textContent = "";
+      signupErrorMsg.textContent = "تعذر الاتصال بالسيرفر";
     }
   });
 
@@ -598,13 +849,13 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          alert(extractErrorMessage(data, ""));
+          alert(extractErrorMessage(data, "تعذر إضافة الطالب"));
           return;
         }
         ownerAddStudentForm.reset();
         loadOwnerDbStudents();
       } catch (_) {
-        alert("");
+        alert("تعذر الاتصال بالسيرفر");
       }
     });
   }
@@ -806,7 +1057,7 @@ document.addEventListener("DOMContentLoaded", () => {
         roomState.attendanceCount = previousCount;
         renderStudents(studentSearchInput ? studentSearchInput.value : "");
         renderRoomState();
-        alert(extractErrorMessage(data, ""));
+        alert(extractErrorMessage(data, "تعذر تحديث الحضور"));
         return;
       }
 
@@ -924,6 +1175,25 @@ document.addEventListener("DOMContentLoaded", () => {
       .replaceAll("'", "&#039;");
   }
 
+  function renderMediaAttachmentHTML(imageData, audioData) {
+    let html = "";
+    if (imageData && String(imageData).startsWith("data:image/")) {
+      html += `
+        <div class="forum-media-block">
+          <img src="${imageData}" class="forum-media-image" alt="صورة مرفقة" loading="lazy" />
+        </div>
+      `;
+    }
+    if (audioData && String(audioData).startsWith("data:audio/")) {
+      html += `
+        <div class="forum-media-block">
+          <audio src="${audioData}" class="forum-media-audio" controls preload="none"></audio>
+        </div>
+      `;
+    }
+    return html;
+  }
+
   function renderQuestions() {
     activeSubjectHeading.textContent = `أسئلة مادة: ${activeSubject}`;
     const list = forumData[activeSubject] || [];
@@ -948,8 +1218,9 @@ document.addEventListener("DOMContentLoaded", () => {
         .map(
           (r) => `
           <div class="reply-item ${r.isTeacher ? "teacher-reply" : ""}">
-            <div class="reply-author">${escapeHTML(r.author)} ${r.isTeacher ? "• مدرس" : ""}</div>
-            <div>${escapeHTML(r.text)}</div>
+            <div class="reply-author">${escapeHTML(r.author)} ${r.isTeacher ? '<span class="teacher-badge">مدرس</span>' : ""}</div>
+            ${r.text ? `<div>${escapeHTML(r.text)}</div>` : ""}
+            ${renderMediaAttachmentHTML(r.imageData, r.audioData)}
           </div>
         `
         )
@@ -957,37 +1228,153 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const replyBoxHTML = userCanReply
         ? `
-          <form class="reply-form" data-qindex="${qIndex}">
-            <input
-              type="text"
-              class="input-field reply-text-input"
-              placeholder="اكتب ردك على السؤال..."
-              required
-            />
-            <button type="submit" class="btn btn-secondary">رد</button>
+          <form class="reply-form reply-form-rich" data-qindex="${qIndex}">
+            <div class="reply-input-row">
+              <input
+                type="text"
+                class="input-field reply-text-input"
+                placeholder="اكتب ردك على السؤال (أو أرفق صورة / فويس)..."
+              />
+              <button type="submit" class="btn btn-secondary">رد</button>
+            </div>
+            <div class="media-actions-row">
+              <label class="btn btn-secondary btn-sm media-file-label">
+                إرفاق صورة
+                <input type="file" accept="image/*" class="reply-image-input hidden" />
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm reply-record-btn">تسجيل فويس</button>
+              <label class="btn btn-secondary btn-sm media-file-label">
+                ملف صوتي
+                <input type="file" accept="audio/*" class="reply-audio-file-input hidden" />
+              </label>
+              <span class="record-status reply-record-status hidden"></span>
+            </div>
+            <div class="reply-previews-container"></div>
           </form>
         `
         : `<p class="muted" style="margin-top: 8px; font-size: 0.85rem;">الرد على الأسئلة متاح لحسابات المدرسين والإدارة فقط.</p>`;
 
       card.innerHTML = `
-        <div class="question-header">
-          <h3 class="question-title">${escapeHTML(q.title)}</h3>
-          <span class="question-author">بواسطة: ${escapeHTML(q.author)}</span>
+        <div class="question-meta">
+          <span>بواسطة: ${escapeHTML(q.author)}</span>
         </div>
-        <p class="question-body">${escapeHTML(q.body)}</p>
-        <div class="replies-list">${repliesHTML}</div>
+        <h3 class="question-title">${escapeHTML(q.title)}</h3>
+        ${q.body ? `<p class="question-body">${escapeHTML(q.body)}</p>` : ""}
+        ${renderMediaAttachmentHTML(q.imageData, q.audioData)}
+        <div class="replies-box">${repliesHTML}</div>
         ${replyBoxHTML}
       `;
 
       const replyForm = card.querySelector(".reply-form");
       if (replyForm) {
+        let replyPendingImage = "";
+        let replyPendingAudio = "";
+
+        const replyImageInput = replyForm.querySelector(".reply-image-input");
+        const replyRecordBtn = replyForm.querySelector(".reply-record-btn");
+        const replyAudioFileInput = replyForm.querySelector(".reply-audio-file-input");
+        const replyRecordStatus = replyForm.querySelector(".reply-record-status");
+        const replyPreviewsContainer = replyForm.querySelector(".reply-previews-container");
+
+        function updateReplyMediaPreviews() {
+          if (!replyPreviewsContainer) return;
+          replyPreviewsContainer.innerHTML = "";
+
+          if (replyPendingImage) {
+            const wrap = document.createElement("div");
+            wrap.className = "media-preview-wrap";
+            const img = document.createElement("img");
+            img.src = replyPendingImage;
+            img.className = "forum-media-image";
+            img.alt = "معاينة صورة الرد";
+            const rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "btn btn-secondary btn-sm";
+            rmBtn.textContent = "حذف الصورة";
+            rmBtn.addEventListener("click", () => {
+              replyPendingImage = "";
+              updateReplyMediaPreviews();
+            });
+            wrap.appendChild(img);
+            wrap.appendChild(rmBtn);
+            replyPreviewsContainer.appendChild(wrap);
+          }
+
+          if (replyPendingAudio) {
+            const wrap = document.createElement("div");
+            wrap.className = "media-preview-wrap";
+            const aud = document.createElement("audio");
+            aud.src = replyPendingAudio;
+            aud.className = "forum-media-audio";
+            aud.controls = true;
+            const rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "btn btn-secondary btn-sm";
+            rmBtn.textContent = "حذف الفويس";
+            rmBtn.addEventListener("click", () => {
+              replyPendingAudio = "";
+              updateReplyMediaPreviews();
+            });
+            wrap.appendChild(aud);
+            wrap.appendChild(rmBtn);
+            replyPreviewsContainer.appendChild(wrap);
+          }
+        }
+
+        const replyRecorder = createVoiceRecorderController({
+          recordBtn: replyRecordBtn,
+          statusEl: replyRecordStatus,
+          onRecorded: (audioDataUrl) => {
+            replyPendingAudio = audioDataUrl;
+            updateReplyMediaPreviews();
+          }
+        });
+
+        if (replyImageInput) {
+          replyImageInput.addEventListener("change", async (ev) => {
+            const file = ev.target.files?.[0];
+            if (!file) return;
+            try {
+              replyPendingImage = await compressImageFileToDataURL(file);
+              updateReplyMediaPreviews();
+            } catch (err) {
+              alert(err.message || "تعذر تحميل الصورة");
+            } finally {
+              replyImageInput.value = "";
+            }
+          });
+        }
+
+        if (replyAudioFileInput) {
+          replyAudioFileInput.addEventListener("change", async (ev) => {
+            const file = ev.target.files?.[0];
+            if (!file) return;
+            try {
+              replyPendingAudio = await readBlobAsDataURL(file);
+              updateReplyMediaPreviews();
+            } catch (err) {
+              alert(err.message || "تعذر تحميل الملف الصوتي");
+            } finally {
+              replyAudioFileInput.value = "";
+            }
+          });
+        }
+
         replyForm.addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!canReplyForum()) return;
 
+          replyRecorder.cancelIfRecording();
+
           const textInput = replyForm.querySelector(".reply-text-input");
           const text = textInput.value.trim();
-          if (!text) return;
+          const imageToSend = replyPendingImage;
+          const audioToSend = replyPendingAudio;
+
+          if (!text && !imageToSend && !audioToSend) {
+            alert("اكتب رداً أو أرفق صورة أو تسجيل صوتي.");
+            return;
+          }
 
           const author = currentUser.full_name;
           const isTeacher = true;
@@ -1002,7 +1389,9 @@ document.addEventListener("DOMContentLoaded", () => {
           forumData[activeSubject][qIndex].replies.push({
             author,
             isTeacher,
-            text
+            text,
+            imageData: imageToSend || null,
+            audioData: audioToSend || null
           });
           renderQuestions();
 
@@ -1015,15 +1404,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 question_index: qIndex,
                 author,
                 is_teacher: isTeacher,
-                text
+                text,
+                image_data: imageToSend || null,
+                audio_data: audioToSend || null
               })
             });
-            if (res.ok) {
-              const data = await res.json();
-              if (Array.isArray(data.questions)) {
-                forumData[activeSubject] = data.questions;
-                renderQuestions();
-              }
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && Array.isArray(data.questions)) {
+              forumData[activeSubject] = data.questions;
+              renderQuestions();
+            } else if (!res.ok) {
+              alert(extractErrorMessage(data, "تعذر حفظ الرد"));
             }
           } catch (_) {}
         });
@@ -1045,28 +1436,41 @@ document.addEventListener("DOMContentLoaded", () => {
   questionForm.addEventListener("submit", async (e) => {
     e.preventDefault();
 
+    questionRecorder.cancelIfRecording();
+
     const author =
       (currentUser && currentUser.full_name) ||
       authorInput.value.trim() ||
       "طالب";
     const title = questionTitleInput.value.trim();
     const body = questionBodyInput.value.trim();
+    const imageToSend = questionPendingImage;
+    const audioToSend = questionPendingAudio;
 
-    if (!title || !body) return;
+    if (!title) return;
+    if (!body && !imageToSend && !audioToSend) {
+      alert("اكتب تفاصيل السؤال أو أرفق صورة أو تسجيل صوتي.");
+      return;
+    }
 
     if (!Array.isArray(forumData[activeSubject])) {
       forumData[activeSubject] = [];
     }
 
-    forumData[activeSubject].unshift({
+    forumData[activeSubject].push({
       author,
       title,
       body,
+      imageData: imageToSend || null,
+      audioData: audioToSend || null,
       replies: []
     });
 
     questionTitleInput.value = "";
     questionBodyInput.value = "";
+    questionPendingImage = "";
+    questionPendingAudio = "";
+    updateQuestionMediaPreviews();
     renderQuestions();
 
     try {
@@ -1077,15 +1481,17 @@ document.addEventListener("DOMContentLoaded", () => {
           subject: activeSubject,
           author,
           title,
-          body
+          body,
+          image_data: imageToSend || null,
+          audio_data: audioToSend || null
         })
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.questions)) {
-          forumData[activeSubject] = data.questions;
-          renderQuestions();
-        }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.questions)) {
+        forumData[activeSubject] = data.questions;
+        renderQuestions();
+      } else if (!res.ok) {
+        alert(extractErrorMessage(data, "تعذر حفظ السؤال"));
       }
     } catch (_) {}
   });
