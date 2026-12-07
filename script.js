@@ -167,7 +167,7 @@ document.addEventListener("DOMContentLoaded", () => {
     lightOn: false,
     fanMode: "auto",
     lightMode: "auto",
-    attendanceCount: 0,
+    attendanceCount: 34,
     totalStudents: 34
   };
 
@@ -282,6 +282,10 @@ document.addEventListener("DOMContentLoaded", () => {
     return Boolean(currentUser && (currentUser.role === "owner" || currentUser.role === "admin"));
   }
 
+  function canToggleAttendance() {
+    return Boolean(currentUser && (currentUser.role === "owner" || currentUser.role === "admin"));
+  }
+
   function canReplyForum() {
     return Boolean(
       currentUser &&
@@ -352,6 +356,7 @@ document.addEventListener("DOMContentLoaded", () => {
       loadOwnerUsers();
     }
 
+    renderStudents(studentSearchInput ? studentSearchInput.value : "");
     renderQuestions();
   }
 
@@ -371,7 +376,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       list.forEach((st) => {
         const li = document.createElement("li");
-        li.textContent = `#${st.seat_number} — ${st.full_name}${st.email ? ` (${st.email})` : ""}`;
+        li.textContent = `#${st.seat_number} — ${st.full_name} (${st.is_present ? "حاضر" : "غائب"})${st.email ? ` — ${st.email}` : ""}`;
         ownerDbStudentsList.appendChild(li);
       });
     } catch (_) {}
@@ -696,7 +701,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function updateAttendanceDisplay() {
     const localPresentCount = studentsData.filter((s) => s.present).length;
     const displayCount =
-      roomState.attendanceCount > 0 ? roomState.attendanceCount : localPresentCount;
+      typeof roomState.attendanceCount === "number" ? roomState.attendanceCount : localPresentCount;
     presentValue.textContent = `${displayCount} / ${roomState.totalStudents}`;
   }
 
@@ -771,6 +776,63 @@ document.addEventListener("DOMContentLoaded", () => {
     pushRoomUpdateToBackend({ light_mode: roomState.lightMode });
   });
 
+  async function toggleStudentAttendance(student, buttonEl) {
+    if (!canToggleAttendance()) return;
+
+    const previousPresent = student.present;
+    const previousCount = roomState.attendanceCount;
+    const nextPresent = !student.present;
+
+    student.present = nextPresent;
+    roomState.attendanceCount = studentsData.filter((s) => s.present).length;
+    renderStudents(studentSearchInput ? studentSearchInput.value : "");
+    renderRoomState();
+
+    if (buttonEl) buttonEl.disabled = true;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/students/${student.id}/attendance`, {
+        method: "PATCH",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ is_present: nextPresent })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        student.present = previousPresent;
+        roomState.attendanceCount = previousCount;
+        renderStudents(studentSearchInput ? studentSearchInput.value : "");
+        renderRoomState();
+        alert(extractErrorMessage(data, "تعذر تحديث حالة حضور الطالب"));
+        return;
+      }
+
+      if (data.student && typeof data.student.is_present === "boolean") {
+        student.present = data.student.is_present;
+      }
+      if (data.room && typeof data.room.attendance_count === "number") {
+        roomState.attendanceCount = data.room.attendance_count;
+      }
+      if (data.room && typeof data.room.total_students === "number") {
+        roomState.totalStudents = data.room.total_students;
+      }
+      connectionBadge.textContent = "متصل بالسيرفر";
+      renderStudents(studentSearchInput ? studentSearchInput.value : "");
+      renderRoomState();
+      if (isOwner()) {
+        loadOwnerDbStudents();
+      }
+    } catch (_) {
+      student.present = previousPresent;
+      roomState.attendanceCount = previousCount;
+      connectionBadge.textContent = "وضع محلي (غير متصل)";
+      renderStudents(studentSearchInput ? studentSearchInput.value : "");
+      renderRoomState();
+      alert("تعذر الاتصال بالسيرفر لتحديث الحضور");
+    } finally {
+      if (buttonEl) buttonEl.disabled = false;
+    }
+  }
+
   function renderStudents(filterText = "") {
     const clean = filterText.trim().toLowerCase();
     studentsGrid.innerHTML = "";
@@ -788,18 +850,45 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    const allowToggle = canToggleAttendance();
+
     filtered.forEach((student) => {
       const card = document.createElement("article");
       card.className = "student-card";
-      card.innerHTML = `
-        <div class="student-meta">
-          <span class="student-num">#${student.id}</span>
-          <span class="attendance-tag ${student.present ? "present" : "absent"}">
-            ${student.present ? "حاضر" : "غائب"}
-          </span>
-        </div>
-        <div class="student-name">${student.name}</div>
-      `;
+
+      const metaDiv = document.createElement("div");
+      metaDiv.className = "student-meta";
+
+      const numSpan = document.createElement("span");
+      numSpan.className = "student-num";
+      numSpan.textContent = `#${student.id}`;
+
+      const tagSpan = document.createElement("span");
+      tagSpan.className = `attendance-tag ${student.present ? "present" : "absent"}`;
+      tagSpan.textContent = student.present ? "حاضر" : "غائب";
+
+      metaDiv.appendChild(numSpan);
+      metaDiv.appendChild(tagSpan);
+
+      const nameDiv = document.createElement("div");
+      nameDiv.className = "student-name";
+      nameDiv.textContent = student.name;
+
+      card.appendChild(metaDiv);
+      card.appendChild(nameDiv);
+
+      if (allowToggle) {
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = `btn ${student.present ? "btn-secondary" : "btn-primary"}`;
+        toggleBtn.style.marginTop = "10px";
+        toggleBtn.style.padding = "6px 10px";
+        toggleBtn.style.fontSize = "0.85rem";
+        toggleBtn.textContent = student.present ? "تحديد كغائب" : "تحديد كحاضر";
+        toggleBtn.addEventListener("click", () => toggleStudentAttendance(student, toggleBtn));
+        card.appendChild(toggleBtn);
+      }
+
       studentsGrid.appendChild(card);
     });
 
@@ -1005,6 +1094,18 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await res.json();
 
       connectionBadge.textContent = "متصل بالسيرفر";
+
+      if (Array.isArray(data.students_attendance)) {
+        const attendanceMap = new Map(
+          data.students_attendance.map((item) => [Number(item.seat_number), Boolean(item.is_present)])
+        );
+        studentsData.forEach((st) => {
+          if (attendanceMap.has(st.id)) {
+            st.present = attendanceMap.get(st.id);
+          }
+        });
+        renderStudents(studentSearchInput ? studentSearchInput.value : "");
+      }
 
       if (data.room) {
         if (typeof data.room.temperature === "number") {
