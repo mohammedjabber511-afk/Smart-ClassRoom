@@ -161,7 +161,7 @@ def seed_initial_data():
                 RoomState(
                     temperature=room_info.get("temperature", 24),
                     brightness=room_info.get("brightness", 80),
-                    attendance_count=room_info.get("attendance_count", 31),
+                    attendance_count=room_info.get("attendance_count", 34),
                     total_students=room_info.get("total_students", 34),
                     fan_mode=room_info.get("fan_mode", "auto"),
                     light_mode=room_info.get("light_mode", "auto"),
