@@ -312,6 +312,11 @@ document.addEventListener("DOMContentLoaded", () => {
     return role === "owner" || role === "admin" || role === "teacher";
   }
 
+  function canDeleteForumItem() {
+    const role = getCurrentRole();
+    return role === "owner" || role === "admin" || role === "teacher";
+  }
+
   function isOwner() {
     return getCurrentRole() === "owner";
   }
@@ -1209,6 +1214,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const userCanReply = canReplyForum();
+    const userCanDelete = canDeleteForumItem();
 
     list.forEach((q, qIndex) => {
       const card = document.createElement("article");
@@ -1216,9 +1222,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const repliesHTML = (q.replies || [])
         .map(
-          (r) => `
+          (r, rIndex) => `
           <div class="reply-item ${r.isTeacher ? "teacher-reply" : ""}">
-            <div class="reply-author">${escapeHTML(r.author)} ${r.isTeacher ? '<span class="teacher-badge">مدرس</span>' : ""}</div>
+            <div class="reply-author" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <span>${escapeHTML(r.author)} ${r.isTeacher ? '<span class="teacher-badge">مدرس</span>' : ""}</span>
+              ${
+                userCanDelete
+                  ? `<button type="button" class="btn btn-secondary btn-sm delete-reply-btn" data-qindex="${qIndex}" data-rindex="${rIndex}" data-reply-id="${r.id ?? ""}">حذف</button>`
+                  : ""
+              }
+            </div>
             ${r.text ? `<div>${escapeHTML(r.text)}</div>` : ""}
             ${renderMediaAttachmentHTML(r.imageData, r.audioData)}
           </div>
@@ -1257,6 +1270,11 @@ document.addEventListener("DOMContentLoaded", () => {
       card.innerHTML = `
         <div class="question-meta">
           <span>بواسطة: ${escapeHTML(q.author)}</span>
+          ${
+            userCanDelete
+              ? `<button type="button" class="btn btn-secondary btn-sm delete-question-btn" data-qindex="${qIndex}" data-question-id="${q.id ?? ""}">حذف</button>`
+              : ""
+          }
         </div>
         <h3 class="question-title">${escapeHTML(q.title)}</h3>
         ${q.body ? `<p class="question-body">${escapeHTML(q.body)}</p>` : ""}
@@ -1264,6 +1282,68 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="replies-box">${repliesHTML}</div>
         ${replyBoxHTML}
       `;
+
+      const deleteQuestionBtn = card.querySelector(".delete-question-btn");
+      if (deleteQuestionBtn) {
+        deleteQuestionBtn.addEventListener("click", async () => {
+          if (!canDeleteForumItem()) return;
+          const questionId = deleteQuestionBtn.dataset.questionId;
+
+          forumData[activeSubject].splice(qIndex, 1);
+          renderQuestions();
+
+          if (questionId) {
+            try {
+              const res = await fetch(`${API_BASE_URL}/api/forum/questions/${questionId}`, {
+                method: "DELETE",
+                headers: authHeaders()
+              });
+              const data = await res.json().catch(() => ({}));
+              if (res.ok && Array.isArray(data.questions)) {
+                forumData[activeSubject] = data.questions;
+                renderQuestions();
+              } else if (!res.ok) {
+                alert(extractErrorMessage(data, "تعذر حذف السؤال"));
+                syncWithBackend();
+              }
+            } catch (_) {
+              syncWithBackend();
+            }
+          }
+        });
+      }
+
+      card.querySelectorAll(".delete-reply-btn").forEach((delReplyBtn) => {
+        delReplyBtn.addEventListener("click", async () => {
+          if (!canDeleteForumItem()) return;
+          const rIndex = Number(delReplyBtn.dataset.rindex);
+          const replyId = delReplyBtn.dataset.replyId;
+
+          if (Array.isArray(forumData[activeSubject]?.[qIndex]?.replies)) {
+            forumData[activeSubject][qIndex].replies.splice(rIndex, 1);
+            renderQuestions();
+          }
+
+          if (replyId) {
+            try {
+              const res = await fetch(`${API_BASE_URL}/api/forum/replies/${replyId}`, {
+                method: "DELETE",
+                headers: authHeaders()
+              });
+              const data = await res.json().catch(() => ({}));
+              if (res.ok && Array.isArray(data.questions)) {
+                forumData[activeSubject] = data.questions;
+                renderQuestions();
+              } else if (!res.ok) {
+                alert(extractErrorMessage(data, "تعذر حذف الرد"));
+                syncWithBackend();
+              }
+            } catch (_) {
+              syncWithBackend();
+            }
+          }
+        });
+      });
 
       const replyForm = card.querySelector(".reply-form");
       if (replyForm) {
