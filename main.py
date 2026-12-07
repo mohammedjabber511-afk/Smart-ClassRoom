@@ -249,6 +249,30 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     }
 
 
+@app.post("/api/bootstrap-owner")
+def bootstrap_owner(payload: LoginRequest, db: Session = Depends(get_db)):
+    existing_owner = db.query(User).filter(User.role == "owner").first()
+    if existing_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="يوجد بالفعل حساب بصلاحية owner",
+        )
+
+    normalized_email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == normalized_email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="البريد الإلكتروني أو كلمة المرور غير صحيحة",
+        )
+
+    user.role = "owner"
+    user.is_active = True
+    db.commit()
+    db.refresh(user)
+    return {"ok": True, "user": serialize_user(user)}
+
+
 @app.get("/api/auth/me")
 def get_me(current_user: User = Depends(get_current_user)):
     return {"ok": True, "user": serialize_user(current_user)}
