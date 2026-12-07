@@ -410,19 +410,27 @@ tr:last-child td {
 
 .students-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
 }
 
 .student-card {
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 12px 14px;
+  padding: 14px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: space-between;
   gap: 10px;
   box-shadow: var(--shadow);
+}
+
+.student-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .student-num {
@@ -430,18 +438,41 @@ tr:last-child td {
   color: var(--primary);
   font-weight: 700;
   font-size: 0.85rem;
-  min-width: 32px;
-  height: 32px;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 8px;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
+.attendance-tag {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.attendance-tag.present {
+  background-color: var(--success-soft);
+  color: var(--success);
+}
+
+.attendance-tag.absent {
+  background-color: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+}
+
+[data-theme="dark"] .attendance-tag.absent {
+  background-color: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
 .student-name {
   font-weight: 600;
   font-size: 0.95rem;
-  flex: 1;
+  line-height: 1.45;
 }
 
 #curriculumGrid {
