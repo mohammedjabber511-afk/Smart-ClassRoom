@@ -1,5 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const API_BASE_URL = "http://127.0.0.1:8000";
+  const API_BASE_URL = "https://smart-classroom-production-84acd261.up.railway.app";
   const TOKEN_STORAGE_KEY = "smart_classroom_auth_token";
   const USER_STORAGE_KEY = "smart_classroom_auth_user";
   const ACTIVE_PAGE_STORAGE_KEY = "smart_classroom_active_page";
