@@ -167,7 +167,7 @@ document.addEventListener("DOMContentLoaded", () => {
     lightOn: false,
     fanMode: "auto",
     lightMode: "auto",
-    attendanceCount: 34,
+    attendanceCount: 0,
     totalStudents: 34
   };
 
@@ -271,30 +271,35 @@ document.addEventListener("DOMContentLoaded", () => {
     return fallbackText;
   }
 
+  function getCurrentRole() {
+    return String(currentUser?.role || "").trim().toLowerCase();
+  }
+
   function getRoleLabel(role) {
-    if (role === "owner") return "مالك النظام (Owner)";
-    if (role === "admin") return "مشرف (Admin)";
-    if (role === "teacher") return "مدرس (Teacher)";
+    const cleanRole = String(role || "").trim().toLowerCase();
+    if (cleanRole === "owner") return "مالك النظام (Owner)";
+    if (cleanRole === "admin") return "مشرف (Admin)";
+    if (cleanRole === "teacher") return "مدرس (Teacher)";
     return "طالب (Student)";
   }
 
   function canControlRoom() {
-    return Boolean(currentUser && (currentUser.role === "owner" || currentUser.role === "admin"));
+    const role = getCurrentRole();
+    return role === "owner" || role === "admin";
   }
 
   function canToggleAttendance() {
-    return Boolean(currentUser && (currentUser.role === "owner" || currentUser.role === "admin"));
+    const role = getCurrentRole();
+    return role === "owner" || role === "admin";
   }
 
   function canReplyForum() {
-    return Boolean(
-      currentUser &&
-        (currentUser.role === "owner" || currentUser.role === "admin" || currentUser.role === "teacher")
-    );
+    const role = getCurrentRole();
+    return role === "owner" || role === "admin" || role === "teacher";
   }
 
   function isOwner() {
-    return Boolean(currentUser && currentUser.role === "owner");
+    return getCurrentRole() === "owner";
   }
 
   function saveAuthSession(token, user) {
@@ -376,7 +381,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       list.forEach((st) => {
         const li = document.createElement("li");
-        li.textContent = `#${st.seat_number} — ${st.full_name} (${st.is_present ? "حاضر" : "غائب"})${st.email ? ` — ${st.email}` : ""}`;
+        li.textContent = `#${st.seat_number} — ${st.full_name}${st.email ? ` (${st.email})` : ""}`;
         ownerDbStudentsList.appendChild(li);
       });
     } catch (_) {}
@@ -417,7 +422,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const opt = document.createElement("option");
           opt.value = roleVal;
           opt.textContent = roleVal;
-          if (u.role === roleVal) opt.selected = true;
+          if (String(u.role || "").trim().toLowerCase() === roleVal) opt.selected = true;
           select.appendChild(opt);
         });
 
@@ -434,7 +439,7 @@ document.addEventListener("DOMContentLoaded", () => {
             });
             const patchData = await patchRes.json().catch(() => ({}));
             if (!patchRes.ok) {
-              alert(extractErrorMessage(patchData, "تعذر تحديث الدور"));
+              alert(extractErrorMessage(patchData, ""));
               return;
             }
             if (currentUser && currentUser.id === u.id && patchData.user) {
@@ -444,7 +449,7 @@ document.addEventListener("DOMContentLoaded", () => {
               loadOwnerUsers();
             }
           } catch (_) {
-            alert("تعذر الاتصال بالسيرفر أثناء تحديث الدور");
+            alert("");
           }
         });
 
@@ -516,7 +521,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        loginErrorMsg.textContent = extractErrorMessage(data, "بيانات الدخول غير صحيحة");
+        loginErrorMsg.textContent = extractErrorMessage(data, "");
         return;
       }
 
@@ -526,7 +531,7 @@ document.addEventListener("DOMContentLoaded", () => {
       applyRolePermissionsUI();
       syncWithBackend();
     } catch (_) {
-      loginErrorMsg.textContent = "تعذر الاتصال بخادم تسجيل الدخول";
+      loginErrorMsg.textContent = "";
     }
   });
 
@@ -546,7 +551,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        signupErrorMsg.textContent = extractErrorMessage(data, "تعذر إنشاء الحساب");
+        signupErrorMsg.textContent = extractErrorMessage(data, "");
         return;
       }
 
@@ -556,7 +561,7 @@ document.addEventListener("DOMContentLoaded", () => {
       applyRolePermissionsUI();
       syncWithBackend();
     } catch (_) {
-      signupErrorMsg.textContent = "تعذر الاتصال بخادم إنشاء الحساب";
+      signupErrorMsg.textContent = "";
     }
   });
 
@@ -593,13 +598,13 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          alert(extractErrorMessage(data, "تعذر إضافة الطالب"));
+          alert(extractErrorMessage(data, ""));
           return;
         }
         ownerAddStudentForm.reset();
         loadOwnerDbStudents();
       } catch (_) {
-        alert("تعذر الاتصال بالسيرفر");
+        alert("");
       }
     });
   }
@@ -701,7 +706,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function updateAttendanceDisplay() {
     const localPresentCount = studentsData.filter((s) => s.present).length;
     const displayCount =
-      typeof roomState.attendanceCount === "number" ? roomState.attendanceCount : localPresentCount;
+      roomState.attendanceCount > 0 ? roomState.attendanceCount : localPresentCount;
     presentValue.textContent = `${displayCount} / ${roomState.totalStudents}`;
   }
 
@@ -721,7 +726,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function pushRoomUpdateToBackend(payload) {
     if (!canControlRoom()) {
-      alert("التحكم في حالة الفصل متاح للـ Owner والـ Admin فقط");
       return;
     }
     try {
@@ -802,7 +806,7 @@ document.addEventListener("DOMContentLoaded", () => {
         roomState.attendanceCount = previousCount;
         renderStudents(studentSearchInput ? studentSearchInput.value : "");
         renderRoomState();
-        alert(extractErrorMessage(data, "تعذر تحديث حالة حضور الطالب"));
+        alert(extractErrorMessage(data, ""));
         return;
       }
 
@@ -827,7 +831,6 @@ document.addEventListener("DOMContentLoaded", () => {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
       renderStudents(studentSearchInput ? studentSearchInput.value : "");
       renderRoomState();
-      alert("تعذر الاتصال بالسيرفر لتحديث الحضور");
     } finally {
       if (buttonEl) buttonEl.disabled = false;
     }
@@ -881,10 +884,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const toggleBtn = document.createElement("button");
         toggleBtn.type = "button";
         toggleBtn.className = `btn ${student.present ? "btn-secondary" : "btn-primary"}`;
-        toggleBtn.style.marginTop = "10px";
+        toggleBtn.style.marginTop = "6px";
         toggleBtn.style.padding = "6px 10px";
         toggleBtn.style.fontSize = "0.85rem";
-        toggleBtn.textContent = student.present ? "تحديد كغائب" : "تحديد كحاضر";
+        toggleBtn.textContent = student.present ? "غائب" : "حاضر";
         toggleBtn.addEventListener("click", () => toggleStudentAttendance(student, toggleBtn));
         card.appendChild(toggleBtn);
       }
