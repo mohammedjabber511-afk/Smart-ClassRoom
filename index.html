@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>الفصل الذكي — Smart Classroom</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">الفصل الذكي</span>
+    </div>
+
+    <nav class="nav-tabs" aria-label="أقسام الموقع">
+      <button class="nav-btn active" data-page="schedule-page" type="button">الجدول والمدرسون</button>
+      <button class="nav-btn" data-page="room-page" type="button">حالة الفصل</button>
+      <button class="nav-btn" data-page="students-page" type="button">الطلاب (34)</button>
+      <button class="nav-btn" data-page="progress-page" type="button">تقدم المنهج</button>
+      <button class="nav-btn" data-page="forum-page" type="button">المنتدى والمواد</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <span id="currentUserBadge" class="badge hidden"></span>
+      <button id="openLoginBtn" class="btn btn-primary" type="button">تسجيل الدخول</button>
+      <button id="openSignupBtn" class="btn btn-secondary" type="button">إنشاء حساب</button>
+      <button id="logoutBtn" class="btn btn-secondary hidden" type="button">خروج</button>
+      <button id="themeToggleBtn" class="btn btn-secondary" type="button">الوضع الداكن</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="schedule-page" class="page active">
+      <div class="section-header">
+        <div>
+          <h1>جدول الحصص الأسبوعي</h1>
+          <p class="muted">من الأحد إلى الخميس — 8 حصص يومياً.</p>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table class="schedule-table">
+          <thead>
+            <tr>
+              <th>اليوم</th>
+              <th>الحصة 1</th>
+              <th>الحصة 2</th>
+              <th>الحصة 3</th>
+              <th>الحصة 4</th>
+              <th>الحصة 5</th>
+              <th>الحصة 6</th>
+              <th>الحصة 7</th>
+              <th>الحصة 8</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-day="الأحد">
+              <td class="day-cell">الأحد</td>
+              <td>برمجة</td>
+              <td>تاريخ</td>
+              <td><mark>لغة ثانية</mark></td>
+              <td>فلسفة</td>
+              <td><mark>لغة انجليزية</mark></td>
+              <td>رياضيات</td>
+              <td>لغة عربية</td>
+              <td>لغة انجليزية</td>
+            </tr>
+            <tr data-day="الاثنين">
+              <td class="day-cell">الاثنين</td>
+              <td>علوم متكاملة</td>
+              <td><mark>برمجة</mark></td>
+              <td>لغة انجليزية</td>
+              <td>تربية دينية</td>
+              <td>تربية دينية</td>
+              <td>تاريخ</td>
+              <td>برمجة</td>
+              <td></td>
+            </tr>
+            <tr data-day="الثلاثاء">
+              <td class="day-cell">الثلاثاء</td>
+              <td>علوم متكاملة</td>
+              <td><mark>لغة عربية</mark></td>
+              <td>رياضيات</td>
+              <td>لغة عربية</td>
+              <td>انشطة</td>
+              <td>علوم متكاملة</td>
+              <td>تاريخ</td>
+              <td></td>
+            </tr>
+            <tr data-day="الأربعاء">
+              <td class="day-cell">الأربعاء</td>
+              <td>لغة عربية</td>
+              <td><mark>علوم متكاملة</mark></td>
+              <td>رياضيات</td>
+              <td><mark>تاريخ</mark></td>
+              <td>برمجة</td>
+              <td>لغة ثانية</td>
+              <td>فلسفة</td>
+              <td></td>
+            </tr>
+            <tr data-day="الخميس">
+              <td class="day-cell">الخميس</td>
+              <td>فلسفة</td>
+              <td>فلسفة</td>
+              <td>لغة عربية</td>
+              <td>تربية رياضية</td>
+              <td>انجليزي</td>
+              <td><mark>رياضيات</mark></td>
+              <td>علوم متكاملة</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="sub-section">
+        <div class="section-header">
+          <div>
+            <h2>جدول مدرسي المواد</h2>
+            <p class="muted">اضغط على زر «مواعيد المدرس» لمعرفة الأيام والحصص المحددة لكل مدرس.</p>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table class="teachers-table" id="teachersTable">
+            <thead>
+              <tr>
+                <th>المادة</th>
+                <th>اسم المدرس</th>
+                <th>المواعيد</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-teacher-id="arabic">
+                <td>لغة عربية</td>
+                <td>ايمان عزوز</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="arabic" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="english">
+                <td>لغة إنجليزية</td>
+                <td>محمد عبد الدايم</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="english" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="science">
+                <td>علوم متكاملة</td>
+                <td>بدر شعبان</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="science" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="philosophy">
+                <td>فلسفة ومنطق</td>
+                <td>صفاء صابر</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="philosophy" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="french">
+                <td>لغة فرنسية</td>
+                <td>ريهام طارق</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="french" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="german">
+                <td>لغة ألمانية</td>
+                <td>نعمة حامد</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="german" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="math">
+                <td>رياضيات</td>
+                <td>محمد منصور</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="math" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="history">
+                <td>تاريخ</td>
+                <td>احمد عبد الباقي</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="history" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="programming">
+                <td>برمجة</td>
+                <td>غادة أحمد</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="programming" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="islamic">
+                <td>تربية دينية إسلامية</td>
+                <td>منى</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="islamic" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="christian">
+                <td>تربية دينية مسيحية</td>
+                <td>غنية نمر</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="christian" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="pe">
+                <td>تربية رياضية</td>
+                <td>مبروك محمد</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="pe" type="button">مواعيد المدرس</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="teacherModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teacherModalTitle">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h3 id="teacherModalTitle">مواعيد المدرس</h3>
+            <button id="closeTeacherModal" class="btn btn-secondary" type="button">إغلاق</button>
+          </div>
+          <p id="teacherModalSubject" class="muted"></p>
+          <ul id="teacherSlotsList" class="slots-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="room-page" class="page">
+      <div class="section-header">
+        <div>
+          <h1>بيئة وحالة الفصل</h1>
+          <p class="muted">متابعة درجة الحرارة والسطوع وعدد الطلاب الحاضرين والتحكم في المروحة والإضاءة.</p>
+        </div>
+        <span id="connectionBadge" class="badge">متصل بالنظام</span>
+      </div>
+
+      <div class="cards-grid three-col">
+        <article class="stat-card">
+          <span class="stat-label">درجة حرارة الفصل</span>
+          <strong class="stat-value" id="tempValue">26°C</strong>
+          <span class="stat-note">قراءة الحساس</span>
+        </article>
+
+        <article class="stat-card">
+          <span class="stat-label">مستوى السطوع</span>
+          <strong class="stat-value" id="luxValue">320 Lux</strong>
+          <span class="stat-note">قراءة الحساس</span>
+        </article>
+
+        <article class="stat-card">
+          <span class="stat-label">الطلاب الحاضرون</span>
+          <strong class="stat-value" id="presentValue">0 / 34</strong>
+          <span class="stat-note">الحضور المسجل</span>
+        </article>
+      </div>
+
+      <div class="cards-grid two-col sub-section" id="roomControlsGrid">
+        <article class="control-card">
+          <div class="control-top">
+            <div>
+              <h3>المروحة</h3>
+              <p class="muted">التحكم في تشغيل وإيقاف المروحة</p>
+            </div>
+            <span id="fanStatusBadge" class="status-pill off">متوقفة</span>
+          </div>
+          <div class="control-actions">
+            <button id="toggleFanBtn" class="btn btn-primary" type="button">تبديل المروحة</button>
+            <button id="fanModeBtn" class="btn btn-secondary" type="button">الوضع: تلقائي</button>
+          </div>
+        </article>
+
+        <article class="control-card">
+          <div class="control-top">
+            <div>
+              <h3>الإضاءة</h3>
+              <p class="muted">التحكم في تشغيل وإطفاء الإضاءة</p>
+            </div>
+            <span id="lightStatusBadge" class="status-pill off">مطفأة</span>
+          </div>
+          <div class="control-actions">
+            <button id="toggleLightBtn" class="btn btn-primary" type="button">تبديل الإضاءة</button>
+            <button id="lightModeBtn" class="btn btn-secondary" type="button">الوضع: تلقائي</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="students-page" class="page">
+      <div class="section-header">
+        <div>
+          <h1>قائمة طلاب الفصل (34 طالب)</h1>
+          <p class="muted">عرض كامل للـ 34 طالب مع إمكانية البحث السريع بالرقم أو الاسم.</p>
+        </div>
+        <input
+          id="studentSearchInput"
+          class="search-input"
+          type="search"
+          placeholder="ابحث بالاسم أو رقم الطالب..."
+          aria-label="بحث عن طالب"
+        />
+      </div>
+
+      <div id="studentsGrid" class="students-grid"></div>
+
+      <div id="ownerStudentsBox" class="control-card sub-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>قاعدة بيانات الطلاب (خاصة بالـ Owner فقط)</h2>
+            <p class="muted">إضافة طلاب وعرض سجلات قاعدة البيانات.</p>
+          </div>
+        </div>
+
+        <form id="ownerAddStudentForm" class="reply-form" style="margin-bottom: 14px;">
+          <input id="ownerSeatInput" class="input-field" type="number" min="1" placeholder="رقم الكشف" required />
+          <input id="ownerStudentNameInput" class="input-field" type="text" placeholder="اسم الطالب" required />
+          <input id="ownerStudentEmailInput" class="input-field" type="email" placeholder="البريد الإلكتروني (اختياري)" />
+          <button class="btn btn-primary" type="submit">إضافة لقاعدة الطلاب</button>
+        </form>
+
+        <ul id="ownerDbStudentsList" class="slots-list"></ul>
+
+        <div class="sub-section">
+          <h3>إدارة أدوار المستخدمين</h3>
+          <p class="muted" style="margin-bottom: 10px;">تحديد دور كل حساب (student / teacher / admin / owner).</p>
+          <ul id="ownerUsersRoleList" class="slots-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="progress-page" class="page">
+      <div class="section-header">
+        <div>
+          <h1>متابعة المنهج الدراسي</h1>
+          <p class="muted">الدرس الحالي الذي وصلنا إليه في كل مادة من مواد الفصل.</p>
+        </div>
+      </div>
+
+      <div id="curriculumGrid" class="cards-grid three-col"></div>
+    </section>
+
+    <section id="forum-page" class="page">
+      <div class="section-header">
+        <div>
+          <h1>منتدى الأسئلة والمواد</h1>
+          <p class="muted">اختر مادة لعرض أسئلة الطلاب والردود والمناقشات الخاصة بها.</p>
+        </div>
+      </div>
+
+      <div id="subjectTabs" class="subject-tabs" role="tablist" aria-label="المواد الدراسية">
+        <button class="subject-tab active" data-subject="لغة عربية" type="button">لغة عربية</button>
+        <button class="subject-tab" data-subject="لغة إنجليزية" type="button">لغة إنجليزية</button>
+        <button class="subject-tab" data-subject="علوم متكاملة" type="button">علوم متكاملة</button>
+        <button class="subject-tab" data-subject="فلسفة ومنطق" type="button">فلسفة ومنطق</button>
+        <button class="subject-tab" data-subject="لغة فرنسية" type="button">لغة فرنسية</button>
+        <button class="subject-tab" data-subject="لغة ألمانية" type="button">لغة ألمانية</button>
+        <button class="subject-tab" data-subject="رياضيات" type="button">رياضيات</button>
+        <button class="subject-tab" data-subject="تاريخ" type="button">تاريخ</button>
+        <button class="subject-tab" data-subject="برمجة" type="button">برمجة</button>
+        <button class="subject-tab" data-subject="تربية دينية إسلامية" type="button">تربية دينية إسلامية</button>
+        <button class="subject-tab" data-subject="تربية دينية مسيحية" type="button">تربية دينية مسيحية</button>
+      </div>
+
+      <div class="forum-layout">
+        <form id="questionForm" class="question-box">
+          <h2 id="activeSubjectHeading">أسئلة مادة: لغة عربية</h2>
+          <p class="muted">أضف سؤالك في هذه المادة ليظهر لباقي الطلاب والمدرس.</p>
+
+          <label for="authorInput">الاسم</label>
+          <input id="authorInput" class="input-field" type="text" placeholder="اكتب اسمك" required />
+
+          <label for="questionTitleInput">عنوان السؤال</label>
+          <input id="questionTitleInput" class="input-field" type="text" placeholder="مثال: استفسار عن قاعدة أو درس" required />
+
+          <label for="questionBodyInput">تفاصيل السؤال</label>
+          <textarea id="questionBodyInput" class="textarea-field" rows="3" placeholder="اكتب سؤالك بوضوح..." required></textarea>
+
+          <button class="btn btn-primary" type="submit">نشر السؤال</button>
+        </form>
+
+        <div id="questionsList" class="questions-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="loginModalTitle">تسجيل الدخول</h3>
+        <button id="closeLoginModal" class="btn btn-secondary" type="button">إغلاق</button>
+      </div>
+      <p class="muted" style="margin-bottom: 12px;">أدخل بريدك الإلكتروني وكلمة المرور لتسجيل الدخول.</p>
+
+      <form id="loginForm" class="question-box" style="box-shadow: none; padding: 0; border: none;">
+        <label for="loginEmailInput">البريد الإلكتروني</label>
+        <input id="loginEmailInput" class="input-field" type="email" placeholder="أدخل البريد الإلكتروني" required />
+
+        <label for="loginPasswordInput">كلمة المرور</label>
+        <input id="loginPasswordInput" class="input-field" type="password" placeholder="أدخل كلمة المرور" required />
+
+        <button class="btn btn-primary" type="submit">دخول</button>
+      </form>
+
+      <p id="loginErrorMsg" class="error-text" style="margin-top: 10px;"></p>
+    </div>
+  </div>
+
+  <div id="signupModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="signupModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="signupModalTitle">إنشاء حساب جديد</h3>
+        <button id="closeSignupModal" class="btn btn-secondary" type="button">إغلاق</button>
+      </div>
+      <p class="muted" style="margin-bottom: 12px;">سيتم تسجيل حسابك تلقائياً بدور طالب (student) ويمكن للمالك تعديله لاحقاً.</p>
+
+      <form id="signupForm" class="question-box" style="box-shadow: none; padding: 0; border: none;">
+        <label for="signupNameInput">الاسم الكامل</label>
+        <input id="signupNameInput" class="input-field" type="text" placeholder="اكتب اسمك الكامل" required />
+
+        <label for="signupEmailInput">البريد الإلكتروني</label>
+        <input id="signupEmailInput" class="input-field" type="email" placeholder="أدخل البريد الإلكتروني" required />
+
+        <label for="signupPasswordInput">كلمة المرور (6 أحرف على الأقل)</label>
+        <input id="signupPasswordInput" class="input-field" type="password" minlength="6" placeholder="أدخل كلمة المرور" required />
+
+        <button class="btn btn-primary" type="submit">إنشاء الحساب</button>
+      </form>
+
+      <p id="signupErrorMsg" class="error-text" style="margin-top: 10px;"></p>
+    </div>
+  </div>
+  <footer class="site-footer">
+    <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
+  </footer>
+  <script src="script.js"></script>
+</body>
+</html>
