@@ -574,16 +574,16 @@ tr:last-child td {
 }
 
 .media-actions-row {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
 }
 
 .media-actions-row > .btn {
-  flex: 1 1 0;
+  width: 100%;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 9px 8px;
   font-size: 0.85rem;
   display: inline-flex;
   align-items: center;
