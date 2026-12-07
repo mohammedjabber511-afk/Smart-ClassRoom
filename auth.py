@@ -118,8 +118,11 @@ def get_optional_user(
 
 
 def require_roles(*allowed_roles: str):
+    normalized_allowed = {r.strip().lower() for r in allowed_roles}
+
     def role_checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role not in allowed_roles:
+        user_role = (current_user.role or "").strip().lower()
+        if user_role not in normalized_allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="ليس لديك صلاحية تنفيذ هذا الإجراء",
