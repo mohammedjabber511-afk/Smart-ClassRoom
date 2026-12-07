@@ -151,6 +151,11 @@ body {
   cursor: not-allowed;
 }
 
+.btn-sm {
+  padding: 6px 11px;
+  font-size: 0.82rem;
+}
+
 .btn-primary {
   background-color: var(--primary);
   color: #ffffff;
@@ -562,6 +567,78 @@ tr:last-child td {
   font-weight: 600;
 }
 
+.media-attach-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.media-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.media-file-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+
+.recording-active {
+  background-color: rgba(220, 38, 38, 0.16) !important;
+  color: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+
+[data-theme="dark"] .recording-active {
+  color: #f87171 !important;
+  border-color: #f87171 !important;
+}
+
+.record-status {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #dc2626;
+}
+
+[data-theme="dark"] .record-status {
+  color: #f87171;
+}
+
+.media-preview-wrap {
+  background-color: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.forum-media-block {
+  margin-top: 8px;
+}
+
+.forum-media-image {
+  max-width: 100%;
+  max-height: 340px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+  display: block;
+}
+
+.forum-media-audio {
+  width: 100%;
+  max-width: 360px;
+  height: 38px;
+  display: block;
+}
+
 .questions-list {
   display: flex;
   flex-direction: column;
@@ -612,6 +689,11 @@ tr:last-child td {
   font-size: 0.88rem;
 }
 
+.reply-author {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
 .teacher-badge {
   display: inline-block;
   background-color: var(--success-soft);
@@ -629,8 +711,25 @@ tr:last-child td {
   flex-wrap: wrap;
 }
 
-.reply-form .input-field {
+.reply-form-rich {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.reply-input-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reply-input-row .input-field {
   flex: 1 1 200px;
+}
+
+.reply-previews-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .error-text {
