@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -55,6 +56,9 @@ DEFAULT_SUBJECT_NAMES = [
     "تربية دينية إسلامية",
     "تربية دينية مسيحية",
 ]
+
+BOOTSTRAP_OWNER_EMAIL = os.getenv("BOOTSTRAP_OWNER_EMAIL", "temp-owner@smartclassroom.local")
+BOOTSTRAP_OWNER_PASSWORD = os.getenv("BOOTSTRAP_OWNER_PASSWORD", "TempOwner#2026")
 
 
 class LoginRequest(BaseModel):
@@ -113,10 +117,37 @@ def serialize_user(user: User) -> dict:
     }
 
 
+def ensure_temp_owner(db: Session):
+    existing_owner = db.query(User).filter(User.role == "owner").first()
+    if existing_owner:
+        return
+
+    normalized_email = BOOTSTRAP_OWNER_EMAIL.strip().lower()
+    existing_user = db.query(User).filter(User.email == normalized_email).first()
+    if existing_user:
+        existing_user.role = "owner"
+        existing_user.is_active = True
+        db.commit()
+        return
+
+    temp_owner = User(
+        full_name="Temporary Owner",
+        email=normalized_email,
+        password_hash=hash_password(BOOTSTRAP_OWNER_PASSWORD),
+        role="owner",
+        subject=None,
+        is_active=True,
+    )
+    db.add(temp_owner)
+    db.commit()
+
+
 def seed_initial_data():
     init_db()
     db = SessionLocal()
     try:
+        ensure_temp_owner(db)
+
         if not db.query(RoomState).first():
             legacy_data = {}
             if LEGACY_JSON_PATH.exists():
@@ -247,30 +278,6 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         "token_type": "bearer",
         "user": serialize_user(user),
     }
-
-
-@app.post("/api/bootstrap-owner")
-def bootstrap_owner(payload: LoginRequest, db: Session = Depends(get_db)):
-    existing_owner = db.query(User).filter(User.role == "owner").first()
-    if existing_owner:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="يوجد بالفعل حساب بصلاحية owner",
-        )
-
-    normalized_email = payload.email.strip().lower()
-    user = db.query(User).filter(User.email == normalized_email).first()
-    if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="البريد الإلكتروني أو كلمة المرور غير صحيحة",
-        )
-
-    user.role = "owner"
-    user.is_active = True
-    db.commit()
-    db.refresh(user)
-    return {"ok": True, "user": serialize_user(user)}
 
 
 @app.get("/api/auth/me")
