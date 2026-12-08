@@ -215,7 +215,7 @@ document.addEventListener("DOMContentLoaded", () => {
     { id: 29, name: "مينا ملاك عادل فخري اسكروس", present: true },
     { id: 30, name: "ياسين احمد خلف ابو الفضل", present: true },
     { id: 31, name: "ياسين عماد عبد عبد الفتاح", present: true },
-    { id: 32, name: "يحيي محمود محمد كامل 👑", present: true },
+    { id: 32, name: "يحيى محمود محمد كامل 👑", present: true },
     { id: 33, name: "يوسف صبري دسوقي حسن", present: true },
     { id: 34, name: "يوسف محسن شعبان محمد", present: true }
   ];
