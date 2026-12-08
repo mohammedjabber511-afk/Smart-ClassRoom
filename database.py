@@ -74,12 +74,13 @@ class StudentRecord(Base):
 class DailyAttendance(Base):
     __tablename__ = "daily_attendance"
     __table_args__ = (
-        UniqueConstraint("attendance_date", "seat_number", name="uq_daily_attendance_date_seat"),
+        UniqueConstraint("attendance_date", "seat_number", "period_number", name="uq_daily_attendance_date_seat_period"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     attendance_date = Column(Date, index=True, nullable=False)
     seat_number = Column(Integer, index=True, nullable=False)
+    period_number = Column(Integer, index=True, default=1, nullable=False)
     is_present = Column(Boolean, default=True, nullable=False)
     updated_by = Column(String(120), nullable=True)
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
@@ -140,6 +141,7 @@ def _ensure_forum_media_columns():
         "ALTER TABLE forum_questions ADD COLUMN audio_data TEXT",
         "ALTER TABLE forum_replies ADD COLUMN image_data TEXT",
         "ALTER TABLE forum_replies ADD COLUMN audio_data TEXT",
+        "ALTER TABLE daily_attendance ADD COLUMN period_number INTEGER NOT NULL DEFAULT 1",
     ]
     for stmt in alter_statements:
         try:
