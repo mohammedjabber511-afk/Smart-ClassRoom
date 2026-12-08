@@ -3,6 +3,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const TOKEN_STORAGE_KEY = "smart_classroom_auth_token";
   const USER_STORAGE_KEY = "smart_classroom_auth_user";
   const ACTIVE_PAGE_STORAGE_KEY = "smart_classroom_active_page";
+  const LAST_ATTENDANCE_DATE_KEY = "smart_classroom_last_attendance_date";
 
   const navButtons = document.querySelectorAll(".nav-btn");
   const pages = document.querySelectorAll(".page");
@@ -167,7 +168,7 @@ document.addEventListener("DOMContentLoaded", () => {
     lightOn: false,
     fanMode: "auto",
     lightMode: "auto",
-    attendanceCount: 0,
+    attendanceCount: 34,
     totalStudents: 34
   };
 
@@ -210,6 +211,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const studentsGrid = document.getElementById("studentsGrid");
   const studentSearchInput = document.getElementById("studentSearchInput");
+  const goToRoomFromStudentsBtn = document.getElementById("goToRoomFromStudentsBtn");
+  const openAttendancePanelBtn = document.getElementById("openAttendancePanelBtn");
+
+  const goToRoomFromAttendanceBtn = document.getElementById("goToRoomFromAttendanceBtn");
+  const backToStudentsBtn = document.getElementById("backToStudentsBtn");
+  const todayDateLabel = document.getElementById("todayDateLabel");
+  const markAllPresentBtn = document.getElementById("markAllPresentBtn");
+  const saveDailyAttendanceBtn = document.getElementById("saveDailyAttendanceBtn");
+  const dailyAttendanceSummary = document.getElementById("dailyAttendanceSummary");
+  const dailyAttendanceList = document.getElementById("dailyAttendanceList");
 
   const ownerStudentsBox = document.getElementById("ownerStudentsBox");
   const ownerAddStudentForm = document.getElementById("ownerAddStudentForm");
@@ -270,6 +281,34 @@ document.addEventListener("DOMContentLoaded", () => {
     currentUser = rawUser ? JSON.parse(rawUser) : null;
   } catch (_) {
     currentUser = null;
+  }
+
+  function getLocalTodayISO() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function formatArabicTodayDate(isoDateStr) {
+    const [y, m, d] = isoDateStr.split("-").map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    return dt.toLocaleDateString("ar-EG", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric"
+    });
+  }
+
+  let currentAttendanceDate = getLocalTodayISO();
+  let dailyAttendanceMap = new Map(studentsData.map((s) => [s.id, true]));
+
+  function updateTodayDateUI() {
+    if (todayDateLabel) {
+      todayDateLabel.textContent = `${formatArabicTodayDate(currentAttendanceDate)} (${currentAttendanceDate})`;
+    }
   }
 
   function extractErrorMessage(errData, fallbackText) {
@@ -581,6 +620,209 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  function renderDailyAttendancePanel() {
+    if (!dailyAttendanceList || !dailyAttendanceSummary) return;
+    updateTodayDateUI();
+
+    if (!canToggleAttendance()) {
+      const activePageId = document.querySelector(".page.active")?.id;
+      if (activePageId === "attendance-page") {
+        activatePage("students-page", true);
+      }
+      return;
+    }
+
+    let presentCount = 0;
+    let absentCount = 0;
+    const absentNames = [];
+    dailyAttendanceList.innerHTML = "";
+
+    studentsData.forEach((student) => {
+      const isPresent = dailyAttendanceMap.has(student.id)
+        ? Boolean(dailyAttendanceMap.get(student.id))
+        : Boolean(student.present);
+
+      if (isPresent) {
+        presentCount += 1;
+      } else {
+        absentCount += 1;
+        absentNames.push(student.name);
+      }
+
+      const row = document.createElement("div");
+      row.className = "daily-student-row";
+
+      const info = document.createElement("div");
+      info.className = "daily-student-info";
+
+      const num = document.createElement("span");
+      num.className = "student-num";
+      num.textContent = `#${student.id}`;
+
+      const name = document.createElement("span");
+      name.className = "daily-student-name";
+      name.title = student.name;
+      name.textContent = student.name;
+
+      info.appendChild(num);
+      info.appendChild(name);
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = `btn btn-sm ${isPresent ? "btn-secondary" : "btn-primary"}`;
+      toggleBtn.textContent = isPresent ? "حاضر" : "غائب";
+      toggleBtn.addEventListener("click", () => {
+        const nextVal = !isPresent;
+        dailyAttendanceMap.set(student.id, nextVal);
+        student.present = nextVal;
+        roomState.attendanceCount = studentsData.filter((s) => s.present).length;
+        renderStudents(studentSearchInput ? studentSearchInput.value : "");
+        renderRoomState();
+        renderDailyAttendancePanel();
+      });
+
+      row.appendChild(info);
+      row.appendChild(toggleBtn);
+      dailyAttendanceList.appendChild(row);
+    });
+
+    const absentText =
+      absentNames.length > 0 ? `الغائبون: ${absentNames.join("، ")}` : "لا يوجد غياب اليوم";
+
+    dailyAttendanceSummary.innerHTML = `
+      <span>حاضر: <strong>${presentCount}</strong> | غائب: <strong>${absentCount}</strong> من ${studentsData.length}</span>
+      <span class="muted">${escapeHTML(absentText)}</span>
+    `;
+  }
+
+  async function resetAllStudentsPresentForNewDay(dateStr, autoNavigateToPanel = false) {
+    currentAttendanceDate = dateStr;
+    localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, dateStr);
+    updateTodayDateUI();
+
+    studentsData.forEach((st) => {
+      st.present = true;
+    });
+    dailyAttendanceMap = new Map(studentsData.map((st) => [st.id, true]));
+    roomState.attendanceCount = studentsData.length;
+
+    renderStudents(studentSearchInput ? studentSearchInput.value : "");
+    renderRoomState();
+    renderDailyAttendancePanel();
+
+    if (autoNavigateToPanel && canToggleAttendance()) {
+      activatePage("attendance-page", true);
+    }
+
+    if (canToggleAttendance() && authToken) {
+      try {
+        await fetch(`${API_BASE_URL}/api/attendance/daily`, {
+          method: "PUT",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            attendance_date: dateStr,
+            records: studentsData.map((st) => ({
+              seat_number: st.id,
+              is_present: true
+            }))
+          })
+        });
+      } catch (_) {}
+    }
+  }
+
+  function checkDayRolloverAndSync(autoNavigate = true) {
+    const actualToday = getLocalTodayISO();
+    const savedLastDate = localStorage.getItem(LAST_ATTENDANCE_DATE_KEY);
+
+    if (!savedLastDate) {
+      localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, actualToday);
+      currentAttendanceDate = actualToday;
+      updateTodayDateUI();
+      return;
+    }
+
+    if (savedLastDate !== actualToday) {
+      resetAllStudentsPresentForNewDay(actualToday, autoNavigate);
+    } else {
+      currentAttendanceDate = actualToday;
+      updateTodayDateUI();
+    }
+  }
+
+  setInterval(() => checkDayRolloverAndSync(true), 30_000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      checkDayRolloverAndSync(true);
+    }
+  });
+
+  if (goToRoomFromStudentsBtn) {
+    goToRoomFromStudentsBtn.addEventListener("click", () => activatePage("room-page", true));
+  }
+  if (goToRoomFromAttendanceBtn) {
+    goToRoomFromAttendanceBtn.addEventListener("click", () => activatePage("room-page", true));
+  }
+  if (backToStudentsBtn) {
+    backToStudentsBtn.addEventListener("click", () => activatePage("students-page", true));
+  }
+  if (openAttendancePanelBtn) {
+    openAttendancePanelBtn.addEventListener("click", () => {
+      if (!canToggleAttendance()) return;
+      checkDayRolloverAndSync(false);
+      renderDailyAttendancePanel();
+      activatePage("attendance-page", true);
+    });
+  }
+
+  if (markAllPresentBtn) {
+    markAllPresentBtn.addEventListener("click", () => {
+      if (!canToggleAttendance()) return;
+      resetAllStudentsPresentForNewDay(getLocalTodayISO(), false);
+    });
+  }
+
+  if (saveDailyAttendanceBtn) {
+    saveDailyAttendanceBtn.addEventListener("click", async () => {
+      if (!canToggleAttendance()) return;
+      checkDayRolloverAndSync(false);
+
+      const records = studentsData.map((st) => ({
+        seat_number: st.id,
+        is_present: dailyAttendanceMap.has(st.id)
+          ? Boolean(dailyAttendanceMap.get(st.id))
+          : Boolean(st.present)
+      }));
+
+      saveDailyAttendanceBtn.disabled = true;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/attendance/daily`, {
+          method: "PUT",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            attendance_date: currentAttendanceDate,
+            records
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(extractErrorMessage(data, "تعذر حفظ غياب اليوم"));
+          return;
+        }
+        localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, currentAttendanceDate);
+        if (data.room && typeof data.room.attendance_count === "number") {
+          roomState.attendanceCount = data.room.attendance_count;
+          renderRoomState();
+        }
+        alert(`تم حفظ غياب يوم ${currentAttendanceDate} بنجاح.`);
+      } catch (_) {
+        alert("تعذر الاتصال بالسيرفر أثناء حفظ الغياب");
+      } finally {
+        saveDailyAttendanceBtn.disabled = false;
+      }
+    });
+  }
+
   function applyRolePermissionsUI() {
     if (currentUser) {
       currentUserBadge.textContent = `${currentUser.full_name} • ${getRoleLabel(currentUser.role)}`;
@@ -608,6 +850,10 @@ document.addEventListener("DOMContentLoaded", () => {
     toggleLightBtn.disabled = !roomAllowed;
     lightModeBtn.disabled = !roomAllowed;
 
+    if (openAttendancePanelBtn) {
+      openAttendancePanelBtn.classList.toggle("hidden", !canToggleAttendance());
+    }
+
     if (ownerStudentsBox) {
       ownerStudentsBox.classList.toggle("hidden", !isOwner());
     }
@@ -618,6 +864,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     renderStudents(studentSearchInput ? studentSearchInput.value : "");
+    renderDailyAttendancePanel();
     renderQuestions();
   }
 
@@ -867,9 +1114,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function activatePage(targetId, saveToStorage = true) {
     if (!targetId || !document.getElementById(targetId)) return;
+    if (targetId === "attendance-page" && !canToggleAttendance()) {
+      targetId = "students-page";
+    }
 
     navButtons.forEach((b) => {
-      b.classList.toggle("active", b.dataset.page === targetId);
+      const navTarget = targetId === "attendance-page" ? "students-page" : targetId;
+      b.classList.toggle("active", b.dataset.page === navTarget);
     });
 
     pages.forEach((page) => {
@@ -961,9 +1212,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateAttendanceDisplay() {
     const localPresentCount = studentsData.filter((s) => s.present).length;
-    const displayCount =
-      roomState.attendanceCount > 0 ? roomState.attendanceCount : localPresentCount;
-    presentValue.textContent = `${displayCount} / ${roomState.totalStudents}`;
+    presentValue.textContent = `${localPresentCount} / ${roomState.totalStudents}`;
   }
 
   function renderRoomState() {
@@ -1044,31 +1293,35 @@ document.addEventListener("DOMContentLoaded", () => {
     const nextPresent = !student.present;
 
     student.present = nextPresent;
+    dailyAttendanceMap.set(student.id, nextPresent);
     roomState.attendanceCount = studentsData.filter((s) => s.present).length;
     renderStudents(studentSearchInput ? studentSearchInput.value : "");
+    renderDailyAttendancePanel();
     renderRoomState();
 
     if (buttonEl) buttonEl.disabled = true;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/students/${student.id}/attendance`, {
-        method: "PATCH",
+      const res = await fetch(`${API_BASE_URL}/api/attendance/daily`, {
+        method: "PUT",
         headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ is_present: nextPresent })
+        body: JSON.stringify({
+          attendance_date: currentAttendanceDate,
+          records: [{ seat_number: student.id, is_present: nextPresent }]
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         student.present = previousPresent;
+        dailyAttendanceMap.set(student.id, previousPresent);
         roomState.attendanceCount = previousCount;
         renderStudents(studentSearchInput ? studentSearchInput.value : "");
+        renderDailyAttendancePanel();
         renderRoomState();
         alert(extractErrorMessage(data, "تعذر تحديث الحضور"));
         return;
       }
 
-      if (data.student && typeof data.student.is_present === "boolean") {
-        student.present = data.student.is_present;
-      }
       if (data.room && typeof data.room.attendance_count === "number") {
         roomState.attendanceCount = data.room.attendance_count;
       }
@@ -1077,15 +1330,18 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       connectionBadge.textContent = "متصل بالسيرفر";
       renderStudents(studentSearchInput ? studentSearchInput.value : "");
+      renderDailyAttendancePanel();
       renderRoomState();
       if (isOwner()) {
         loadOwnerDbStudents();
       }
     } catch (_) {
       student.present = previousPresent;
+      dailyAttendanceMap.set(student.id, previousPresent);
       roomState.attendanceCount = previousCount;
       connectionBadge.textContent = "وضع محلي (غير متصل)";
       renderStudents(studentSearchInput ? studentSearchInput.value : "");
+      renderDailyAttendancePanel();
       renderRoomState();
     } finally {
       if (buttonEl) buttonEl.disabled = false;
@@ -1577,8 +1833,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   async function syncWithBackend() {
+    const todayStr = getLocalTodayISO();
+    const savedLastDate = localStorage.getItem(LAST_ATTENDANCE_DATE_KEY);
+    const isNewDay = Boolean(savedLastDate && savedLastDate !== todayStr);
+
     try {
-      const res = await fetch(`${API_BASE_URL}/api/state`);
+      const res = await fetch(`${API_BASE_URL}/api/state?target_date=${encodeURIComponent(todayStr)}`);
       if (!res.ok) throw new Error("Bad response");
       const data = await res.json();
 
@@ -1591,9 +1851,11 @@ document.addEventListener("DOMContentLoaded", () => {
         studentsData.forEach((st) => {
           if (attendanceMap.has(st.id)) {
             st.present = attendanceMap.get(st.id);
+            dailyAttendanceMap.set(st.id, st.present);
           }
         });
         renderStudents(studentSearchInput ? studentSearchInput.value : "");
+        renderDailyAttendancePanel();
       }
 
       if (data.room) {
@@ -1624,11 +1886,20 @@ document.addEventListener("DOMContentLoaded", () => {
         forumData = { ...forumData, ...data.forum };
         renderQuestions();
       }
+
+      localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, todayStr);
+      currentAttendanceDate = todayStr;
+      updateTodayDateUI();
+
+      if (isNewDay && canToggleAttendance()) {
+        activatePage("attendance-page", true);
+      }
     } catch (_) {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
     }
   }
 
+  checkDayRolloverAndSync(false);
   renderRoomState();
   renderStudents();
   renderCurriculum();
