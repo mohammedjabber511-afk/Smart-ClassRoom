@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +17,7 @@
       <button class="nav-btn" data-page="room-page" type="button">حالة الفصل</button>
       <button class="nav-btn" data-page="students-page" type="button">الطلاب (34)</button>
       <button class="nav-btn" data-page="progress-page" type="button">تقدم المنهج</button>
+      <button class="nav-btn" data-page="attendance-page" type="button">الغياب اليومي</button>
       <button class="nav-btn" data-page="forum-page" type="button">المنتدى والمواد</button>
     </nav>
 
@@ -275,8 +276,6 @@
           <p class="muted">عرض كامل للـ 34 طالب مع إمكانية البحث السريع بالرقم أو الاسم.</p>
         </div>
         <div class="daily-attendance-controls">
-          <button id="goToRoomFromStudentsBtn" class="btn btn-secondary" type="button">الذهاب للروم</button>
-          <button id="openAttendancePanelBtn" class="btn btn-primary hidden" type="button">بانل الغياب اليومي</button>
           <input
             id="studentSearchInput"
             class="search-input"
@@ -318,18 +317,35 @@
       <div class="section-header">
         <div>
           <h1>بانل الغياب اليومي</h1>
-          <p class="muted">تاريخ اليوم: <strong id="todayDateLabel">--</strong></p>
-        </div>
-        <div class="daily-attendance-controls">
-          <button id="goToRoomFromAttendanceBtn" class="btn btn-secondary" type="button">الذهاب للروم</button>
-          <button id="backToStudentsBtn" class="btn btn-secondary" type="button">العودة للطلاب</button>
-          <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
-          <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
+          <p class="muted">اضغط على أي يوم لعرض قائمة الغائبين في هذا اليوم، أو عدّل غياب اليوم الحالي.</p>
         </div>
       </div>
 
-      <div class="daily-summary-bar" id="dailyAttendanceSummary"></div>
-      <div id="dailyAttendanceList" class="daily-attendance-list"></div>
+      <div class="sub-section" style="margin-top: 0;">
+        <div class="section-header">
+          <div>
+            <h2>سجل الأيام والغياب</h2>
+            <p class="muted">كل صندوق يعرض تاريخ اليوم وعدد الغائبين — اضغط عليه لإظهار أو إخفاء قائمة الغياب.</p>
+          </div>
+        </div>
+        <div id="attendanceDaysCardsGrid" class="attendance-days-grid"></div>
+      </div>
+
+      <div id="dailyAttendanceEditorBox" class="control-card sub-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>تحرير غياب اليوم: <span id="todayDateLabel">--</span></h2>
+            <p class="muted">تحديد الحاضر والغائب لليوم الحالي وحفظ النتيجة في قاعدة البيانات.</p>
+          </div>
+          <div class="daily-attendance-controls">
+            <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
+            <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
+          </div>
+        </div>
+
+        <div class="daily-summary-bar" id="dailyAttendanceSummary"></div>
+        <div id="dailyAttendanceList" class="daily-attendance-list"></div>
+      </div>
     </section>
 
     <section id="progress-page" class="page">
@@ -466,6 +482,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=4"></script>
+  <script src="script.js?v=5"></script>
 </body>
 </html>
