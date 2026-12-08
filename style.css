@@ -283,19 +283,32 @@ tr:last-child td {
 }
 
 .periods-attendance-table {
+  width: 100%;
   min-width: 920px;
+  table-layout: fixed;
 }
 
 .periods-attendance-table th,
 .periods-attendance-table td {
   text-align: center;
-  padding: 9px 8px;
+  padding: 9px 6px;
+}
+
+.periods-attendance-table th:nth-child(1),
+.periods-attendance-table td:nth-child(1) {
+  width: 52px;
 }
 
 .periods-attendance-table th:nth-child(2),
 .periods-attendance-table td:nth-child(2) {
   text-align: right;
-  min-width: 240px;
+  width: 260px;
+}
+
+.periods-attendance-table th:nth-child(n+3),
+.periods-attendance-table td:nth-child(n+3) {
+  width: 78px;
+  white-space: nowrap;
 }
 
 .period-student-name-cell {
@@ -303,8 +316,8 @@ tr:last-child td {
   font-size: 0.9rem;
 }
 
-.period-cell.active-period-col {
-  background-color: var(--primary-soft);
+.period-cell {
+  background-color: transparent;
 }
 
 .period-mark-btn {
