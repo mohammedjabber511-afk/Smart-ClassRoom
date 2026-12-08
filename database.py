@@ -7,8 +7,10 @@ from sqlalchemy import (
     String,
     Boolean,
     Text,
+    Date,
     DateTime,
     ForeignKey,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
@@ -67,6 +69,20 @@ class StudentRecord(Base):
     full_name = Column(String(150), nullable=False)
     email = Column(String(150), nullable=True)
     is_present = Column(Boolean, default=True, nullable=False)
+
+
+class DailyAttendance(Base):
+    __tablename__ = "daily_attendance"
+    __table_args__ = (
+        UniqueConstraint("attendance_date", "seat_number", name="uq_daily_attendance_date_seat"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    attendance_date = Column(Date, index=True, nullable=False)
+    seat_number = Column(Integer, index=True, nullable=False)
+    is_present = Column(Boolean, default=True, nullable=False)
+    updated_by = Column(String(120), nullable=True)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class RoomState(Base):
