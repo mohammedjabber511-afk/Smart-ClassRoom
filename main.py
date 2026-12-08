@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -19,6 +20,7 @@ from auth import (
 )
 from database import (
     AuthSession,
+    DailyAttendance,
     ForumQuestion,
     ForumReply,
     RoomState,
@@ -29,7 +31,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="2.8.0")
+app = FastAPI(title="Smart Classroom API", version="2.9.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -152,6 +154,16 @@ class StudentCreate(BaseModel):
 
 class AttendanceUpdateRequest(BaseModel):
     is_present: bool
+
+
+class DailyAttendanceItemUpdate(BaseModel):
+    seat_number: int = Field(..., ge=1)
+    is_present: bool
+
+
+class DailyAttendanceBatchUpdate(BaseModel):
+    attendance_date: date
+    records: list[DailyAttendanceItemUpdate] = Field(..., min_length=1)
 
 
 def _validate_media_data(value: Optional[str], expected_prefix: str, label: str) -> Optional[str]:
@@ -354,6 +366,62 @@ def serialize_forum_for_subject(db: Session, subject: str):
     return [serialize_forum_question(q) for q in questions]
 
 
+def _parse_attendance_date(raw_date: Optional[str]) -> date:
+    if not raw_date:
+        return datetime.now(timezone.utc).date()
+    try:
+        return date.fromisoformat(raw_date.strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="صيغة التاريخ غير صحيحة (استخدم YYYY-MM-DD)")
+
+
+def _build_daily_attendance_payload(db: Session, target_date: date) -> dict:
+    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
+    if not students:
+        students = [
+            StudentRecord(seat_number=seat, full_name=name, is_present=True)
+            for seat, name in DEFAULT_ROSTER_STUDENTS
+        ]
+
+    daily_rows = (
+        db.query(DailyAttendance)
+        .filter(DailyAttendance.attendance_date == target_date)
+        .all()
+    )
+    daily_map = {row.seat_number: row.is_present for row in daily_rows}
+
+    items = []
+    present_count = 0
+    absent_count = 0
+
+    for st in students:
+        is_present = daily_map.get(st.seat_number, True)
+        if is_present:
+            present_count += 1
+        else:
+            absent_count += 1
+
+        items.append(
+            {
+                "seat_number": st.seat_number,
+                "full_name": st.full_name,
+                "is_present": is_present,
+            }
+        )
+
+    absent_names = [x["full_name"] for x in items if not x["is_present"]]
+
+    return {
+        "ok": True,
+        "date": target_date.isoformat(),
+        "total_students": len(items),
+        "present_count": present_count,
+        "absent_count": absent_count,
+        "absent_names": absent_names,
+        "records": items,
+    }
+
+
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
 def register_student(payload: RegisterRequest, db: Session = Depends(get_db)):
     normalized_email = payload.email.strip().lower()
@@ -530,6 +598,71 @@ def update_student_attendance(
     }
 
 
+@app.get("/api/attendance/daily")
+def get_daily_attendance(
+    target_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("owner", "admin")),
+):
+    parsed_date = _parse_attendance_date(target_date)
+    return _build_daily_attendance_payload(db, parsed_date)
+
+
+@app.put("/api/attendance/daily")
+def save_daily_attendance(
+    payload: DailyAttendanceBatchUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    target_date = payload.attendance_date
+
+    existing_map = {
+        row.seat_number: row
+        for row in db.query(DailyAttendance)
+        .filter(DailyAttendance.attendance_date == target_date)
+        .all()
+    }
+    student_map = {
+        st.seat_number: st
+        for st in db.query(StudentRecord).all()
+    }
+
+    for item in payload.records:
+        if item.seat_number in existing_map:
+            row = existing_map[item.seat_number]
+            row.is_present = item.is_present
+            row.updated_by = current_user.full_name
+            row.updated_at = datetime.now(timezone.utc)
+        else:
+            db.add(
+                DailyAttendance(
+                    attendance_date=target_date,
+                    seat_number=item.seat_number,
+                    is_present=item.is_present,
+                    updated_by=current_user.full_name,
+                    updated_at=datetime.now(timezone.utc),
+                )
+            )
+
+        if item.seat_number in student_map:
+            student_map[item.seat_number].is_present = item.is_present
+
+    room = recalculate_room_attendance(db)
+    db.commit()
+    db.refresh(room)
+
+    result = _build_daily_attendance_payload(db, target_date)
+    result["room"] = {
+        "temperature": room.temperature,
+        "brightness": room.brightness,
+        "attendance_count": room.attendance_count,
+        "total_students": room.total_students,
+        "fan_mode": room.fan_mode,
+        "light_mode": room.light_mode,
+    }
+    return result
+
+
 @app.get("/api/owner/users")
 def list_users_owner_only(
     db: Session = Depends(get_db),
@@ -572,17 +705,28 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "2.8.0",
+        "version": "2.9.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
 
 
 @app.get("/api/state")
-def get_state(db: Session = Depends(get_db)):
+def get_state(
+    target_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
     room = db.query(RoomState).first()
     all_questions = db.query(ForumQuestion).order_by(ForumQuestion.id.asc()).all()
     roster_students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
+
+    parsed_date = _parse_attendance_date(target_date) if target_date else datetime.now(timezone.utc).date()
+    daily_rows = (
+        db.query(DailyAttendance)
+        .filter(DailyAttendance.attendance_date == parsed_date)
+        .all()
+    )
+    daily_map = {row.seat_number: row.is_present for row in daily_rows}
 
     forum_dict = {subj: [] for subj in DEFAULT_SUBJECT_NAMES}
     for q in all_questions:
@@ -592,17 +736,20 @@ def get_state(db: Session = Depends(get_db)):
         {
             "seat_number": s.seat_number,
             "full_name": s.full_name,
-            "is_present": s.is_present,
+            "is_present": daily_map.get(s.seat_number, True) if target_date else s.is_present,
         }
         for s in roster_students
     ]
+
+    present_count = sum(1 for item in students_attendance if item["is_present"])
+    total_count = room.total_students if room else len(students_attendance)
 
     return {
         "room": {
             "temperature": room.temperature if room else 24,
             "brightness": room.brightness if room else 80,
-            "attendance_count": room.attendance_count if room else 34,
-            "total_students": room.total_students if room else 34,
+            "attendance_count": present_count if target_date else (room.attendance_count if room else 34),
+            "total_students": total_count,
             "fan_mode": room.fan_mode if room else "auto",
             "light_mode": room.light_mode if room else "auto",
         },
