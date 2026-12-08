@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -274,13 +274,17 @@
           <h1>قائمة طلاب الفصل (34 طالب)</h1>
           <p class="muted">عرض كامل للـ 34 طالب مع إمكانية البحث السريع بالرقم أو الاسم.</p>
         </div>
-        <input
-          id="studentSearchInput"
-          class="search-input"
-          type="search"
-          placeholder="ابحث بالاسم أو رقم الطالب..."
-          aria-label="بحث عن طالب"
-        />
+        <div class="daily-attendance-controls">
+          <button id="goToRoomFromStudentsBtn" class="btn btn-secondary" type="button">الذهاب للروم</button>
+          <button id="openAttendancePanelBtn" class="btn btn-primary hidden" type="button">بانل الغياب اليومي</button>
+          <input
+            id="studentSearchInput"
+            class="search-input"
+            type="search"
+            placeholder="ابحث بالاسم أو رقم الطالب..."
+            aria-label="بحث عن طالب"
+          />
+        </div>
       </div>
 
       <div id="studentsGrid" class="students-grid"></div>
@@ -308,6 +312,24 @@
           <ul id="ownerUsersRoleList" class="slots-list"></ul>
         </div>
       </div>
+    </section>
+
+    <section id="attendance-page" class="page">
+      <div class="section-header">
+        <div>
+          <h1>بانل الغياب اليومي</h1>
+          <p class="muted">تاريخ اليوم: <strong id="todayDateLabel">--</strong></p>
+        </div>
+        <div class="daily-attendance-controls">
+          <button id="goToRoomFromAttendanceBtn" class="btn btn-secondary" type="button">الذهاب للروم</button>
+          <button id="backToStudentsBtn" class="btn btn-secondary" type="button">العودة للطلاب</button>
+          <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
+          <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
+        </div>
+      </div>
+
+      <div class="daily-summary-bar" id="dailyAttendanceSummary"></div>
+      <div id="dailyAttendanceList" class="daily-attendance-list"></div>
     </section>
 
     <section id="progress-page" class="page">
@@ -444,6 +466,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=4"></script>
 </body>
 </html>
