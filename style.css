@@ -282,6 +282,80 @@ tr:last-child td {
   height: 54px;
 }
 
+.periods-attendance-table {
+  min-width: 920px;
+}
+
+.periods-attendance-table th,
+.periods-attendance-table td {
+  text-align: center;
+  padding: 9px 8px;
+}
+
+.periods-attendance-table th:nth-child(2),
+.periods-attendance-table td:nth-child(2) {
+  text-align: right;
+  min-width: 240px;
+}
+
+.period-student-name-cell {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.period-cell.active-period-col {
+  background-color: var(--primary-soft);
+}
+
+.period-mark-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.period-mark-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.period-mark-btn:disabled {
+  cursor: default;
+  opacity: 0.9;
+}
+
+.period-mark-btn.present {
+  background-color: var(--success-soft);
+  color: var(--success);
+  border-color: rgba(21, 128, 61, 0.25);
+}
+
+.period-mark-btn.absent {
+  background-color: rgba(220, 38, 38, 0.16);
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+[data-theme="dark"] .period-mark-btn.absent {
+  background-color: rgba(248, 113, 113, 0.18);
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.period-summary-row td {
+  background-color: var(--surface-alt);
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.period-summary-label {
+  text-align: right !important;
+  padding-right: 16px !important;
+}
+
 .modal {
   position: fixed;
   inset: 0;
@@ -525,38 +599,6 @@ tr:last-child td {
   margin-bottom: 16px;
   font-size: 0.92rem;
   font-weight: 600;
-}
-
-.daily-attendance-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 12px;
-}
-
-.daily-student-row {
-  background-color: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.daily-student-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.daily-student-name {
-  font-size: 0.92rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .students-grid {
