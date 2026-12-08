@@ -2098,3 +2098,98 @@ document.addEventListener("DOMContentLoaded", () => {
 
     try {
       const res = await fetch(
+        `${API_BASE_URL}/api/state?target_date=${encodeURIComponent(todayStr)}&period_number=1`
+      );
+      if (!res.ok) throw new Error("Bad response");
+      const data = await res.json();
+
+      connectionBadge.textContent = "متصل بالسيرفر";
+
+      if (data.periods_attendance && typeof data.periods_attendance === "object") {
+        const nextGrid = createEmptyPeriodsGrid();
+        Object.keys(data.periods_attendance).forEach((pKey) => {
+          const pNum = Number(pKey);
+          if (!nextGrid[pNum]) return;
+          const absentList = Array.isArray(data.periods_attendance[pKey]?.absent_students)
+            ? data.periods_attendance[pKey].absent_students
+            : [];
+          const absentSet = new Set(absentList.map((x) => Number(x.seat_number)));
+          studentsData.forEach((st) => {
+            nextGrid[pNum][st.id] = !absentSet.has(st.id);
+          });
+        });
+        periodsAttendanceGrid = nextGrid;
+        syncStudentsDataWithDay();
+        renderPeriodsSheetTable();
+      } else if (Array.isArray(data.students_attendance)) {
+        const attendanceMap = new Map(
+          data.students_attendance.map((item) => [Number(item.seat_number), Boolean(item.is_present)])
+        );
+        studentsData.forEach((st) => {
+          if (attendanceMap.has(st.id)) {
+            st.present = attendanceMap.get(st.id);
+            periodsAttendanceGrid[1][st.id] = st.present;
+          }
+        });
+        syncStudentsDataWithDay();
+        renderPeriodsSheetTable();
+      }
+
+      if (Array.isArray(data.attendance_days)) {
+        attendanceDaysList = data.attendance_days;
+      }
+
+      if (data.room) {
+        if (typeof data.room.temperature === "number") {
+          roomState.temperature = data.room.temperature;
+        }
+        if (typeof data.room.brightness === "number") {
+          roomState.brightness = data.room.brightness;
+        }
+        if (typeof data.room.attendance_count === "number") {
+          roomState.attendanceCount = data.room.attendance_count;
+        }
+        if (typeof data.room.total_students === "number") {
+          roomState.totalStudents = data.room.total_students;
+        }
+        if (data.room.fan_mode) {
+          roomState.fanMode = data.room.fan_mode;
+          roomState.fanOn = data.room.fan_mode === "on";
+        }
+        if (data.room.light_mode) {
+          roomState.lightMode = data.room.light_mode;
+          roomState.lightOn = data.room.light_mode === "on";
+        }
+        renderRoomState();
+      }
+
+      if (data.forum && typeof data.forum === "object") {
+        forumData = { ...forumData, ...data.forum };
+        renderQuestions();
+      }
+
+      localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, todayStr);
+      currentAttendanceDate = todayStr;
+      updateAttendanceHeaderUI();
+      renderAttendanceDaysDivs();
+
+      if (isNewDay && canToggleAttendance()) {
+        resetAllStudentsPresentForNewDay(todayStr);
+      }
+    } catch (_) {
+      connectionBadge.textContent = "وضع محلي (غير متصل)";
+      renderAttendanceDaysDivs();
+    }
+  }
+
+  checkDayRolloverAndSync();
+  renderRoomState();
+  renderStudents();
+  renderCurriculum();
+  renderPeriodsSheetTable();
+  renderAttendanceDaysDivs();
+  renderQuestions();
+  applyRolePermissionsUI();
+  verifyExistingSession();
+  syncWithBackend();
+});
