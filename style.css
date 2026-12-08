@@ -420,18 +420,109 @@ tr:last-child td {
   flex-wrap: wrap;
 }
 
+.attendance-days-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.attendance-day-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.attendance-day-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.attendance-day-card.expanded {
+  border-color: var(--primary);
+}
+
+.attendance-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.attendance-day-date-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.attendance-day-date {
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: var(--text);
+}
+
+.absent-count-badge {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.absent-count-badge.has-absent {
+  background-color: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+}
+
+[data-theme="dark"] .absent-count-badge.has-absent {
+  background-color: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+.absent-count-badge.zero-absent {
+  background-color: var(--success-soft);
+  color: var(--success);
+}
+
+.attendance-day-list {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.absent-students-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.absent-student-item {
+  background-color: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .daily-summary-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  background-color: var(--surface);
+  background-color: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 12px;
   padding: 12px 16px;
   margin-bottom: 16px;
-  box-shadow: var(--shadow);
   font-size: 0.92rem;
   font-weight: 600;
 }
@@ -443,7 +534,7 @@ tr:last-child td {
 }
 
 .daily-student-row {
-  background-color: var(--surface);
+  background-color: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px 14px;
@@ -451,7 +542,6 @@ tr:last-child td {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  box-shadow: var(--shadow);
 }
 
 .daily-student-info {
