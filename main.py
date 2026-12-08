@@ -31,7 +31,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.0.0")
+app = FastAPI(title="Smart Classroom API", version="3.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -46,6 +46,8 @@ LEGACY_JSON_PATH = Path(__file__).parent / "classroom_data.json"
 RoleType = Literal["owner", "admin", "teacher", "student"]
 
 MAX_MEDIA_DATA_LENGTH = 4_500_000
+
+PERIOD_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8]
 
 DEFAULT_SUBJECT_NAMES = [
     "لغة عربية",
@@ -154,15 +156,18 @@ class StudentCreate(BaseModel):
 
 class AttendanceUpdateRequest(BaseModel):
     is_present: bool
+    period_number: Optional[int] = Field(default=None, ge=1, le=8)
 
 
 class DailyAttendanceItemUpdate(BaseModel):
     seat_number: int = Field(..., ge=1)
+    period_number: int = Field(default=1, ge=1, le=8)
     is_present: bool
 
 
 class DailyAttendanceBatchUpdate(BaseModel):
     attendance_date: date
+    period_number: Optional[int] = Field(default=None, ge=1, le=8)
     records: list[DailyAttendanceItemUpdate] = Field(..., min_length=1)
 
 
@@ -246,11 +251,13 @@ def recalculate_room_attendance(db: Session, target_date: Optional[date] = None)
         .all()
     )
     if daily_rows:
-        daily_map = {row.seat_number: row.is_present for row in daily_rows}
+        absent_seats_any_period = {
+            row.seat_number for row in daily_rows if not row.is_present
+        }
         present_count = sum(
             1
             for s in roster_students
-            if daily_map.get(s.seat_number, True)
+            if s.seat_number not in absent_seats_any_period
         )
     else:
         present_count = sum(1 for s in roster_students if s.is_present)
@@ -390,7 +397,50 @@ def _parse_attendance_date(raw_date: Optional[str]) -> date:
         raise HTTPException(status_code=400, detail="صيغة التاريخ غير صحيحة (استخدم YYYY-MM-DD)")
 
 
-def _build_daily_attendance_payload(db: Session, target_date: date) -> dict:
+def _build_periods_map_for_date(db: Session, students: list[StudentRecord], target_date: date) -> dict[str, dict]:
+    daily_rows = (
+        db.query(DailyAttendance)
+        .filter(DailyAttendance.attendance_date == target_date)
+        .all()
+    )
+    # period -> seat_number -> is_present
+    grid_map: dict[int, dict[int, bool]] = {p: {} for p in PERIOD_NUMBERS}
+    for row in daily_rows:
+        p_num = int(row.period_number or 1)
+        if p_num in grid_map:
+            grid_map[p_num][row.seat_number] = bool(row.is_present)
+
+    periods_payload: dict[str, dict] = {}
+    for p_num in PERIOD_NUMBERS:
+        p_seats = grid_map[p_num]
+        absent_students = []
+        present_count = 0
+
+        for st in students:
+            is_present = p_seats.get(st.seat_number, True)
+            if is_present:
+                present_count += 1
+            else:
+                absent_students.append(
+                    {
+                        "seat_number": st.seat_number,
+                        "full_name": st.full_name,
+                    }
+                )
+
+        periods_payload[str(p_num)] = {
+            "period_number": p_num,
+            "total_students": len(students),
+            "present_count": present_count,
+            "absent_count": len(absent_students),
+            "absent_names": [s["full_name"] for s in absent_students],
+            "absent_students": absent_students,
+        }
+
+    return periods_payload
+
+
+def _build_daily_attendance_payload(db: Session, target_date: date, period_number: int = 1) -> dict:
     students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
     if not students:
         students = [
@@ -398,49 +448,40 @@ def _build_daily_attendance_payload(db: Session, target_date: date) -> dict:
             for seat, name in DEFAULT_ROSTER_STUDENTS
         ]
 
+    periods_map = _build_periods_map_for_date(db, students, target_date)
+    selected_period = periods_map.get(str(period_number), periods_map["1"])
+
     daily_rows = (
         db.query(DailyAttendance)
-        .filter(DailyAttendance.attendance_date == target_date)
+        .filter(
+            DailyAttendance.attendance_date == target_date,
+            DailyAttendance.period_number == period_number,
+        )
         .all()
     )
-    daily_map = {row.seat_number: row.is_present for row in daily_rows}
+    period_seat_map = {row.seat_number: bool(row.is_present) for row in daily_rows}
 
     items = []
-    present_count = 0
-    absent_count = 0
-    absent_students = []
-
     for st in students:
-        is_present = daily_map.get(st.seat_number, True)
-        if is_present:
-            present_count += 1
-        else:
-            absent_count += 1
-            absent_students.append(
-                {
-                    "seat_number": st.seat_number,
-                    "full_name": st.full_name,
-                }
-            )
-
         items.append(
             {
                 "seat_number": st.seat_number,
                 "full_name": st.full_name,
-                "is_present": is_present,
+                "period_number": period_number,
+                "is_present": period_seat_map.get(st.seat_number, True),
             }
         )
-
-    absent_names = [x["full_name"] for x in absent_students]
 
     return {
         "ok": True,
         "date": target_date.isoformat(),
+        "period_number": period_number,
         "total_students": len(items),
-        "present_count": present_count,
-        "absent_count": absent_count,
-        "absent_names": absent_names,
-        "absent_students": absent_students,
+        "present_count": selected_period["present_count"],
+        "absent_count": selected_period["absent_count"],
+        "absent_names": selected_period["absent_names"],
+        "absent_students": selected_period["absent_students"],
+        "periods": periods_map,
         "records": items,
     }
 
@@ -459,27 +500,28 @@ def _build_attendance_days_history(db: Session) -> list[dict]:
         .all()
     )
 
-    rows_by_date: dict[date, dict[int, bool]] = {}
-    for row in all_rows:
-        rows_by_date.setdefault(row.attendance_date, {})[row.seat_number] = bool(row.is_present)
-
+    distinct_dates = sorted({row.attendance_date for row in all_rows}, reverse=True)
     days_list = []
-    for day_key in sorted(rows_by_date.keys(), reverse=True):
-        day_map = rows_by_date[day_key]
-        absent_students = []
-        present_count = 0
 
-        for st in students:
-            is_present = day_map.get(st.seat_number, True)
-            if is_present:
-                present_count += 1
-            else:
-                absent_students.append(
-                    {
-                        "seat_number": st.seat_number,
-                        "full_name": st.full_name,
+    for day_key in distinct_dates:
+        periods_map = _build_periods_map_for_date(db, students, day_key)
+        absent_by_seat: dict[int, dict] = {}
+
+        for p_num in PERIOD_NUMBERS:
+            p_info = periods_map[str(p_num)]
+            for abs_st in p_info["absent_students"]:
+                seat = abs_st["seat_number"]
+                if seat not in absent_by_seat:
+                    absent_by_seat[seat] = {
+                        "seat_number": seat,
+                        "full_name": abs_st["full_name"],
+                        "periods": [p_num],
                     }
-                )
+                else:
+                    absent_by_seat[seat]["periods"].append(p_num)
+
+        absent_students = sorted(absent_by_seat.values(), key=lambda x: x["seat_number"])
+        present_count = max(0, len(students) - len(absent_students))
 
         days_list.append(
             {
@@ -489,6 +531,7 @@ def _build_attendance_days_history(db: Session) -> list[dict]:
                 "absent_count": len(absent_students),
                 "absent_names": [s["full_name"] for s in absent_students],
                 "absent_students": absent_students,
+                "periods": periods_map,
             }
         )
 
@@ -647,12 +690,14 @@ def update_student_attendance(
     else:
         student.is_present = payload.is_present
 
+    period_num = payload.period_number or 1
     today_val = datetime.now(timezone.utc).date()
     daily_row = (
         db.query(DailyAttendance)
         .filter(
             DailyAttendance.attendance_date == today_val,
             DailyAttendance.seat_number == seat_number,
+            DailyAttendance.period_number == period_num,
         )
         .first()
     )
@@ -664,6 +709,7 @@ def update_student_attendance(
             DailyAttendance(
                 attendance_date=today_val,
                 seat_number=seat_number,
+                period_number=period_num,
                 is_present=payload.is_present,
                 updated_at=datetime.now(timezone.utc),
             )
@@ -697,10 +743,12 @@ def update_student_attendance(
 @app.get("/api/attendance/daily")
 def get_daily_attendance(
     target_date: Optional[str] = None,
+    period_number: int = 1,
     db: Session = Depends(get_db),
 ):
     parsed_date = _parse_attendance_date(target_date)
-    payload = _build_daily_attendance_payload(db, parsed_date)
+    clean_period = period_number if period_number in PERIOD_NUMBERS else 1
+    payload = _build_daily_attendance_payload(db, parsed_date, clean_period)
     payload["days"] = _build_attendance_days_history(db)
     return payload
 
@@ -712,34 +760,45 @@ def save_daily_attendance(
     current_user: User = Depends(require_roles("owner", "admin")),
 ):
     target_date = payload.attendance_date
+    default_period = payload.period_number if payload.period_number in PERIOD_NUMBERS else None
 
-    existing_map = {
-        row.seat_number: row
-        for row in db.query(DailyAttendance)
+    existing_rows = (
+        db.query(DailyAttendance)
         .filter(DailyAttendance.attendance_date == target_date)
         .all()
+    )
+    existing_map = {
+        (row.seat_number, int(row.period_number or 1)): row
+        for row in existing_rows
     }
     student_map = {
         st.seat_number: st
         for st in db.query(StudentRecord).all()
     }
 
+    touched_periods: set[int] = set()
+
     for item in payload.records:
-        if item.seat_number in existing_map:
-            row = existing_map[item.seat_number]
+        p_num = item.period_number if item.period_number in PERIOD_NUMBERS else (default_period or 1)
+        touched_periods.add(p_num)
+        key = (item.seat_number, p_num)
+
+        if key in existing_map:
+            row = existing_map[key]
             row.is_present = item.is_present
             row.updated_by = current_user.full_name
             row.updated_at = datetime.now(timezone.utc)
         else:
-            db.add(
-                DailyAttendance(
-                    attendance_date=target_date,
-                    seat_number=item.seat_number,
-                    is_present=item.is_present,
-                    updated_by=current_user.full_name,
-                    updated_at=datetime.now(timezone.utc),
-                )
+            new_row = DailyAttendance(
+                attendance_date=target_date,
+                seat_number=item.seat_number,
+                period_number=p_num,
+                is_present=item.is_present,
+                updated_by=current_user.full_name,
+                updated_at=datetime.now(timezone.utc),
             )
+            db.add(new_row)
+            existing_map[key] = new_row
 
         if item.seat_number in student_map:
             student_map[item.seat_number].is_present = item.is_present
@@ -748,7 +807,8 @@ def save_daily_attendance(
     db.commit()
     db.refresh(room)
 
-    result = _build_daily_attendance_payload(db, target_date)
+    active_period = default_period or (sorted(touched_periods)[0] if touched_periods else 1)
+    result = _build_daily_attendance_payload(db, target_date, active_period)
     result["days"] = _build_attendance_days_history(db)
     result["room"] = {
         "temperature": room.temperature,
@@ -803,7 +863,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
@@ -812,6 +872,7 @@ def root():
 @app.get("/api/state")
 def get_state(
     target_date: Optional[str] = None,
+    period_number: int = 1,
     db: Session = Depends(get_db),
 ):
     room = db.query(RoomState).first()
@@ -819,12 +880,15 @@ def get_state(
     roster_students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
 
     parsed_date = _parse_attendance_date(target_date) if target_date else datetime.now(timezone.utc).date()
+    clean_period = period_number if period_number in PERIOD_NUMBERS else 1
+
     daily_rows = (
         db.query(DailyAttendance)
         .filter(DailyAttendance.attendance_date == parsed_date)
         .all()
     )
-    daily_map = {row.seat_number: row.is_present for row in daily_rows}
+    period_rows = [r for r in daily_rows if int(r.period_number or 1) == clean_period]
+    period_map = {row.seat_number: bool(row.is_present) for row in period_rows}
 
     forum_dict = {subj: [] for subj in DEFAULT_SUBJECT_NAMES}
     for q in all_questions:
@@ -834,7 +898,8 @@ def get_state(
         {
             "seat_number": s.seat_number,
             "full_name": s.full_name,
-            "is_present": daily_map.get(s.seat_number, s.is_present) if daily_rows else s.is_present,
+            "period_number": clean_period,
+            "is_present": period_map.get(s.seat_number, True) if period_rows else s.is_present,
         }
         for s in roster_students
     ]
@@ -846,12 +911,13 @@ def get_state(
         "room": {
             "temperature": room.temperature if room else 24,
             "brightness": room.brightness if room else 80,
-            "attendance_count": present_count if daily_rows or target_date else (room.attendance_count if room else 34),
+            "attendance_count": present_count if period_rows or target_date else (room.attendance_count if room else 34),
             "total_students": total_count,
             "fan_mode": room.fan_mode if room else "auto",
             "light_mode": room.light_mode if room else "auto",
         },
         "students_attendance": students_attendance,
+        "periods_attendance": _build_periods_map_for_date(db, roster_students, parsed_date),
         "attendance_days": _build_attendance_days_history(db),
         "forum": forum_dict,
     }
