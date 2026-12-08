@@ -16,59 +16,6 @@ document.addEventListener("DOMContentLoaded", () => {
     { num: 8, label: "الحصة الثامنة", shortLabel: "الحصة 8" }
   ];
 
-  const WEEKLY_SCHEDULE_BY_DAY = {
-    "الأحد": {
-      1: "برمجة",
-      2: "علوم متكاملة",
-      3: "رياضيات",
-      4: "فلسفة",
-      5: "لغة انجليزية",
-      6: "لغة انجليزية",
-      7: "علوم متكاملة",
-      8: "أنشطة"
-    },
-    "الاثنين": {
-      1: "علوم متكاملة",
-      2: "علوم متكاملة",
-      3: "لغة عربية",
-      4: "تربية دينية",
-      5: "علوم متكاملة",
-      6: "تاريخ",
-      7: "فلسفة",
-      8: "—"
-    },
-    "الثلاثاء": {
-      1: "تاريخ",
-      2: "لغة عربية",
-      3: "لغة عربية",
-      4: "تربية دينية",
-      5: "لغة انجليزية",
-      6: "رياضيات",
-      7: "برمجة",
-      8: "—"
-    },
-    "الأربعاء": {
-      1: "لغة عربية",
-      2: "برمجة",
-      3: "لغة ثانية",
-      4: "تاريخ",
-      5: "برمجة",
-      6: "لغة ثانية",
-      7: "فلسفة",
-      8: "—"
-    },
-    "الخميس": {
-      1: "رياضيات",
-      2: "فلسفة",
-      3: "لغة عربية",
-      4: "رياضيات",
-      5: "لغة انجليزية",
-      6: "تربية رياضيات",
-      7: "تاريخ",
-      8: "—"
-    }
-  };
-
   const navButtons = document.querySelectorAll(".nav-btn");
   const pages = document.querySelectorAll(".page");
   const themeToggleBtn = document.getElementById("themeToggleBtn");
@@ -278,9 +225,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const attendanceDayNameLabel = document.getElementById("attendanceDayNameLabel");
   const todayDateLabel = document.getElementById("todayDateLabel");
-  const periodTabs = document.querySelectorAll(".period-tab");
-  const activePeriodHeading = document.getElementById("activePeriodHeading");
-  const activePeriodSubjectNote = document.getElementById("activePeriodSubjectNote");
   const markAllPresentBtn = document.getElementById("markAllPresentBtn");
   const saveDailyAttendanceBtn = document.getElementById("saveDailyAttendanceBtn");
   const dailyAttendanceSummary = document.getElementById("dailyAttendanceSummary");
@@ -374,14 +318,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function getSubjectForDayAndPeriod(dayName, periodNum) {
-    const daySchedule = WEEKLY_SCHEDULE_BY_DAY[dayName];
-    if (!daySchedule) return "حصة دراسية";
-    return daySchedule[periodNum] || "—";
-  }
-
   function createEmptyPeriodsGrid() {
-    // period -> seatId -> isPresent
     const grid = {};
     PERIODS.forEach((p) => {
       grid[p.num] = {};
@@ -393,15 +330,22 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   let currentAttendanceDate = getLocalTodayISO();
-  let currentPeriodNumber = 1;
   let periodsAttendanceGrid = createEmptyPeriodsGrid();
   let attendanceDaysList = [];
   const expandedAttendanceDays = new Set();
 
-  function syncStudentsDataWithActivePeriod() {
-    const activePeriodMap = periodsAttendanceGrid[currentPeriodNumber] || {};
+  function syncStudentsDataWithDay() {
+    const absentSet = new Set();
+    PERIODS.forEach((p) => {
+      const pMap = periodsAttendanceGrid[p.num] || {};
+      studentsData.forEach((st) => {
+        if (pMap[st.id] === false) {
+          absentSet.add(st.id);
+        }
+      });
+    });
     studentsData.forEach((st) => {
-      st.present = activePeriodMap[st.id] !== undefined ? Boolean(activePeriodMap[st.id]) : true;
+      st.present = !absentSet.has(st.id);
     });
     roomState.attendanceCount = studentsData.filter((s) => s.present).length;
   }
@@ -414,24 +358,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (todayDateLabel) {
       todayDateLabel.textContent = `${formatArabicFullDate(currentAttendanceDate)} (${currentAttendanceDate})`;
     }
-
-    const periodObj = PERIODS.find((p) => p.num === currentPeriodNumber) || PERIODS[0];
-    const subjectName = getSubjectForDayAndPeriod(dayName, currentPeriodNumber);
-
-    if (activePeriodHeading) {
-      activePeriodHeading.textContent = `كشف غياب — ${periodObj.label} (${subjectName})`;
-    }
-    if (activePeriodSubjectNote) {
-      activePeriodSubjectNote.textContent = `اليوم: ${dayName} • التاريخ: ${currentAttendanceDate} • المادة بالجدول: ${subjectName}`;
-    }
-
-    periodTabs.forEach((btn) => {
-      const pNum = Number(btn.dataset.period);
-      const isSelected = pNum === currentPeriodNumber;
-      btn.classList.toggle("active", isSelected);
-      btn.classList.toggle("btn-primary", isSelected);
-      btn.classList.toggle("btn-secondary", !isSelected);
-    });
   }
 
   function buildDaySummaryFromPeriodsGrid(dateStr, periodsGridObj) {
@@ -635,9 +561,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const cellTd = document.createElement("td");
         cellTd.className = "period-cell";
-        if (p.num === currentPeriodNumber) {
-          cellTd.classList.add("active-period-col");
-        }
 
         const cellBtn = document.createElement("button");
         cellBtn.type = "button";
@@ -648,14 +571,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         cellBtn.addEventListener("click", () => {
           if (!canToggleAttendance()) return;
-          const nextVal = !isPresent;
-          periodsAttendanceGrid[p.num][student.id] = nextVal;
-          if (p.num === currentPeriodNumber) {
-            student.present = nextVal;
-            roomState.attendanceCount = studentsData.filter((s) => s.present).length;
-            renderStudents(studentSearchInput ? studentSearchInput.value : "");
-            renderRoomState();
-          }
+          periodsAttendanceGrid[p.num][student.id] = !isPresent;
+          syncStudentsDataWithDay();
+          renderStudents(studentSearchInput ? studentSearchInput.value : "");
+          renderRoomState();
           renderPeriodsSheetTable();
           renderAttendanceDaysDivs();
         });
@@ -693,36 +612,17 @@ document.addEventListener("DOMContentLoaded", () => {
       periodsAttendanceTfoot.appendChild(ftr);
     });
 
-    const currentPMap = periodsAttendanceGrid[currentPeriodNumber] || {};
-    const absentNamesInCurrent = studentsData
-      .filter((st) => currentPMap[st.id] === false)
-      .map((st) => st.name);
-
-    const pPresent = presentCountsByPeriod[currentPeriodNumber] ?? studentsData.length;
-    const pAbsent = absentCountsByPeriod[currentPeriodNumber] ?? 0;
+    const daySummary = buildDaySummaryFromPeriodsGrid(currentAttendanceDate, periodsAttendanceGrid);
     const absentText =
-      absentNamesInCurrent.length > 0
-        ? `غائبو الحصة: ${absentNamesInCurrent.join("، ")}`
-        : "لا يوجد غياب في هذه الحصة";
+      daySummary.absent_names.length > 0
+        ? `الغائبون: ${daySummary.absent_names.join("، ")}`
+        : "لا يوجد غياب اليوم";
 
     dailyAttendanceSummary.innerHTML = `
-      <span>الحاضرون في الحصة: <strong>${pPresent}</strong> | الغائبون: <strong>${pAbsent}</strong> | الجملة: <strong>${studentsData.length}</strong></span>
+      <span>إجمالي الطلاب: <strong>${studentsData.length}</strong> | غائبون اليوم: <strong>${daySummary.absent_count}</strong></span>
       <span class="muted">${escapeHTML(absentText)}</span>
     `;
   }
-
-  periodTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const pNum = Number(tab.dataset.period);
-      if (PERIODS.some((p) => p.num === pNum)) {
-        currentPeriodNumber = pNum;
-        syncStudentsDataWithActivePeriod();
-        renderStudents(studentSearchInput ? studentSearchInput.value : "");
-        renderRoomState();
-        renderPeriodsSheetTable();
-      }
-    });
-  });
 
   function extractErrorMessage(errData, fallbackText) {
     if (!errData) return fallbackText;
@@ -1052,7 +952,7 @@ document.addEventListener("DOMContentLoaded", () => {
     currentAttendanceDate = dateStr;
     localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, dateStr);
     periodsAttendanceGrid = createEmptyPeriodsGrid();
-    syncStudentsDataWithActivePeriod();
+    syncStudentsDataWithDay();
 
     renderStudents(studentSearchInput ? studentSearchInput.value : "");
     renderRoomState();
@@ -1066,7 +966,7 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             attendance_date: dateStr,
-            period_number: currentPeriodNumber,
+            period_number: 1,
             records: buildAllPeriodRecordsPayload()
           })
         });
@@ -1108,10 +1008,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (markAllPresentBtn) {
     markAllPresentBtn.addEventListener("click", () => {
       if (!canToggleAttendance()) return;
-      studentsData.forEach((st) => {
-        periodsAttendanceGrid[currentPeriodNumber][st.id] = true;
-      });
-      syncStudentsDataWithActivePeriod();
+      periodsAttendanceGrid = createEmptyPeriodsGrid();
+      syncStudentsDataWithDay();
       renderStudents(studentSearchInput ? studentSearchInput.value : "");
       renderRoomState();
       renderPeriodsSheetTable();
@@ -1131,7 +1029,7 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             attendance_date: currentAttendanceDate,
-            period_number: currentPeriodNumber,
+            period_number: 1,
             records: buildAllPeriodRecordsPayload()
           })
         });
@@ -1149,7 +1047,7 @@ document.addEventListener("DOMContentLoaded", () => {
           renderRoomState();
         }
         renderAttendanceDaysDivs();
-        alert(`تم حفظ غياب يوم ${currentAttendanceDate} لجميع الحصص بنجاح.`);
+        alert(`تم حفظ غياب يوم ${currentAttendanceDate} بنجاح.`);
       } catch (_) {
         alert("تعذر الاتصال بالسيرفر أثناء حفظ الغياب");
       } finally {
@@ -1623,13 +1521,12 @@ document.addEventListener("DOMContentLoaded", () => {
   async function toggleStudentAttendance(student, buttonEl) {
     if (!canToggleAttendance()) return;
 
-    const previousPresent = Boolean(periodsAttendanceGrid[currentPeriodNumber]?.[student.id]);
+    const previousPresent = Boolean(periodsAttendanceGrid[1]?.[student.id]);
     const previousCount = roomState.attendanceCount;
     const nextPresent = !previousPresent;
 
-    periodsAttendanceGrid[currentPeriodNumber][student.id] = nextPresent;
-    student.present = nextPresent;
-    roomState.attendanceCount = studentsData.filter((s) => s.present).length;
+    periodsAttendanceGrid[1][student.id] = nextPresent;
+    syncStudentsDataWithDay();
     renderStudents(studentSearchInput ? studentSearchInput.value : "");
     renderPeriodsSheetTable();
     renderAttendanceDaysDivs();
@@ -1643,11 +1540,11 @@ document.addEventListener("DOMContentLoaded", () => {
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           attendance_date: currentAttendanceDate,
-          period_number: currentPeriodNumber,
+          period_number: 1,
           records: [
             {
               seat_number: student.id,
-              period_number: currentPeriodNumber,
+              period_number: 1,
               is_present: nextPresent
             }
           ]
@@ -1655,8 +1552,8 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        periodsAttendanceGrid[currentPeriodNumber][student.id] = previousPresent;
-        student.present = previousPresent;
+        periodsAttendanceGrid[1][student.id] = previousPresent;
+        syncStudentsDataWithDay();
         roomState.attendanceCount = previousCount;
         renderStudents(studentSearchInput ? studentSearchInput.value : "");
         renderPeriodsSheetTable();
@@ -1684,8 +1581,8 @@ document.addEventListener("DOMContentLoaded", () => {
         loadOwnerDbStudents();
       }
     } catch (_) {
-      periodsAttendanceGrid[currentPeriodNumber][student.id] = previousPresent;
-      student.present = previousPresent;
+      periodsAttendanceGrid[1][student.id] = previousPresent;
+      syncStudentsDataWithDay();
       roomState.attendanceCount = previousCount;
       connectionBadge.textContent = "وضع محلي (غير متصل)";
       renderStudents(studentSearchInput ? studentSearchInput.value : "");
@@ -2188,7 +2085,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     try {
       const res = await fetch(
-        `${API_BASE_URL}/api/state?target_date=${encodeURIComponent(todayStr)}&period_number=${encodeURIComponent(currentPeriodNumber)}`
+        `${API_BASE_URL}/api/state?target_date=${encodeURIComponent(todayStr)}&period_number=1`
       );
       if (!res.ok) throw new Error("Bad response");
       const data = await res.json();
@@ -2209,7 +2106,7 @@ document.addEventListener("DOMContentLoaded", () => {
           });
         });
         periodsAttendanceGrid = nextGrid;
-        syncStudentsDataWithActivePeriod();
+        syncStudentsDataWithDay();
         renderStudents(studentSearchInput ? studentSearchInput.value : "");
         renderPeriodsSheetTable();
       } else if (Array.isArray(data.students_attendance)) {
@@ -2219,7 +2116,7 @@ document.addEventListener("DOMContentLoaded", () => {
         studentsData.forEach((st) => {
           if (attendanceMap.has(st.id)) {
             st.present = attendanceMap.get(st.id);
-            periodsAttendanceGrid[currentPeriodNumber][st.id] = st.present;
+            periodsAttendanceGrid[1][st.id] = st.present;
           }
         });
         renderStudents(studentSearchInput ? studentSearchInput.value : "");
