@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <header class="topbar">
@@ -321,30 +321,13 @@
             اليوم: <strong id="attendanceDayNameLabel">--</strong> • التاريخ: <strong id="todayDateLabel">--</strong>
           </p>
         </div>
-        <div class="daily-attendance-controls" id="periodSelectorTabs" role="tablist" aria-label="الحصص الدراسية">
-          <button class="btn btn-primary btn-sm period-tab active" data-period="1" type="button">الحصة الأولى</button>
-          <button class="btn btn-secondary btn-sm period-tab" data-period="2" type="button">الحصة الثانية</button>
-          <button class="btn btn-secondary btn-sm period-tab" data-period="3" type="button">الحصة الثالثة</button>
-          <button class="btn btn-secondary btn-sm period-tab" data-period="4" type="button">الحصة الرابعة</button>
-          <button class="btn btn-secondary btn-sm period-tab" data-period="5" type="button">الحصة الخامسة</button>
-          <button class="btn btn-secondary btn-sm period-tab" data-period="6" type="button">الحصة السادسة</button>
-          <button class="btn btn-secondary btn-sm period-tab" data-period="7" type="button">الحصة السابعة</button>
-          <button class="btn btn-secondary btn-sm period-tab" data-period="8" type="button">الحصة الثامنة</button>
+        <div class="daily-attendance-controls">
+          <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
+          <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
         </div>
       </div>
 
       <div class="control-card" style="margin-bottom: 24px;">
-        <div class="section-header" style="margin-bottom: 14px;">
-          <div>
-            <h2 id="activePeriodHeading">كشف غياب — الحصة الأولى</h2>
-            <p class="muted" id="activePeriodSubjectNote">اليوم والتاريخ والحصة محددان بالكامل — اضغط على خانة الطالب لتبديل (حاضر / غائب).</p>
-          </div>
-          <div class="daily-attendance-controls">
-            <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
-            <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
-          </div>
-        </div>
-
         <div class="daily-summary-bar" id="dailyAttendanceSummary"></div>
 
         <div class="table-wrapper">
@@ -373,7 +356,7 @@
         <div class="section-header">
           <div>
             <h2>سجل الأيام والغياب</h2>
-            <p class="muted">كل صندوق يعرض اليوم والتاريخ وعدد الغائبين — اضغط عليه لإظهار أو إخفاء قائمة الغياب وتفاصيل الحصص.</p>
+            <p class="muted">كل صندوق يعرض اليوم والتاريخ وعدد الغائبين — اضغط عليه لإظهار أو إخفاء قائمة الغياب.</p>
           </div>
         </div>
         <div id="attendanceDaysCardsGrid" class="attendance-days-grid"></div>
@@ -514,6 +497,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>
