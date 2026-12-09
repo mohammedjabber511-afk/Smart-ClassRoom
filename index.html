@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=14" />
   <link rel="icon" href="b9d8ece7-be91-4247-980e-158a054ed7a8.jpg" />
 </head>
 <body>
@@ -18,9 +18,9 @@
       <button class="nav-btn" data-page="room-page" type="button">حالة الفصل</button>
       <button class="nav-btn" data-page="students-page" type="button">الطلاب (34)</button>
       <button class="nav-btn" data-page="progress-page" type="button">تقدم المنهج</button>
-      <button class="nav-btn" data-page="attendance-page" type="button">الغياب اليومي</button>
       <button class="nav-btn" data-page="forum-page" type="button">المنتدى والمواد</button>
       <button class="nav-btn" data-page="exams-page" type="button">الاختبارات</button>
+      <button class="nav-btn hidden" data-page="logs-page" type="button">Logs</button>
     </nav>
 
     <div class="topbar-actions">
@@ -203,17 +203,6 @@
           </table>
         </div>
       </div>
-
-      <div id="teacherModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teacherModalTitle">
-        <div class="modal-card">
-          <div class="modal-header">
-            <h3 id="teacherModalTitle">مواعيد المدرس</h3>
-            <button id="closeTeacherModal" class="btn btn-secondary" type="button">إغلاق</button>
-          </div>
-          <p id="teacherModalSubject" class="muted"></p>
-          <ul id="teacherSlotsList" class="slots-list"></ul>
-        </div>
-      </div>
     </section>
 
     <section id="room-page" class="page">
@@ -317,57 +306,6 @@
           <p class="muted" style="margin-bottom: 10px;">تحديد دور كل حساب (student / teacher / admin / owner).</p>
           <ul id="ownerUsersRoleList" class="slots-list"></ul>
         </div>
-      </div>
-    </section>
-
-    <section id="attendance-page" class="page">
-      <div class="section-header">
-        <div>
-          <h1>غياب فصل 1 / 7</h1>
-          <p class="muted">
-            اليوم: <strong id="attendanceDayNameLabel">--</strong> • التاريخ: <strong id="todayDateLabel">--</strong>
-          </p>
-        </div>
-        <div class="daily-attendance-controls">
-          <button id="exportAttendanceCsvBtn" class="btn btn-secondary" type="button">تصدير CSV</button>
-          <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
-          <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
-        </div>
-      </div>
-
-      <div class="control-card" style="margin-bottom: 24px;">
-        <div class="daily-summary-bar" id="dailyAttendanceSummary"></div>
-
-        <div class="table-wrapper">
-          <table class="periods-attendance-table" id="periodsAttendanceTable">
-            <thead>
-              <tr>
-                <th>م</th>
-                <th>اسم الطالب</th>
-                <th>الحصة 1</th>
-                <th>الحصة 2</th>
-                <th>الحصة 3</th>
-                <th>الحصة 4</th>
-                <th>الحصة 5</th>
-                <th>الحصة 6</th>
-                <th>الحصة 7</th>
-                <th>الحصة 8</th>
-              </tr>
-            </thead>
-            <tbody id="periodsAttendanceTbody"></tbody>
-            <tfoot id="periodsAttendanceTfoot"></tfoot>
-          </table>
-        </div>
-      </div>
-
-      <div class="sub-section" style="margin-top: 24px;">
-        <div class="section-header">
-          <div>
-            <h2>سجل الأيام والغياب</h2>
-            <p class="muted">كل صندوق يعرض اليوم والتاريخ وعدد الغائبين — اضغط عليه لإظهار أو إخفاء قائمة الغياب.</p>
-          </div>
-        </div>
-        <div id="attendanceDaysCardsGrid" class="attendance-days-grid"></div>
       </div>
     </section>
 
@@ -515,6 +453,125 @@
 
       <div id="examsList" class="questions-list"></div>
     </section>
+
+    <section id="logs-page" class="page">
+      <div class="section-header">
+        <div>
+          <h1>سجلات النظام — Logs</h1>
+          <p class="muted">يظهر لرتبة Owner والـ Admin، ويمكن إظهار التبويبات الفرعية للمدرسين حسب الاختيار.</p>
+        </div>
+      </div>
+
+      <div id="logsRestrictedBox" class="control-card">
+        <p class="muted">قسم Logs مخصص لحسابات Owner والـ Admin، أو للتبويبات الفرعية المفعّلة للمدرسين.</p>
+      </div>
+
+      <div id="logsContentBox" class="hidden">
+        <div id="logsSubtabsBar" class="subject-tabs" role="tablist" aria-label="التبويبات الفرعية لـ Logs">
+          <button class="subject-tab active" data-log-subtab="attendance" type="button">الغياب اليومي</button>
+          <button class="subject-tab" data-log-subtab="exams_store" type="button">مخزن الامتحانات والدرجات</button>
+          <button class="subject-tab" data-log-subtab="activity" type="button">سجل النشاطات</button>
+        </div>
+
+        <div id="logsVisibilityCard" class="control-card" style="margin-bottom: 18px;">
+          <h3 style="margin-bottom: 10px;">إعدادات ظهور التبويبات الفرعية للمدرسين (Teacher)</h3>
+          <div id="logsTeacherVisibilityControls" class="media-actions-row"></div>
+        </div>
+
+        <div id="log-subpanel-attendance" class="log-subpanel">
+          <div class="section-header">
+            <div>
+              <h2>غياب فصل 1 / 7</h2>
+              <p class="muted">
+                اليوم: <strong id="attendanceDayNameLabel">--</strong> • التاريخ: <strong id="todayDateLabel">--</strong>
+              </p>
+            </div>
+            <div class="daily-attendance-controls">
+              <button id="exportAttendanceCsvBtn" class="btn btn-secondary" type="button">تصدير CSV</button>
+              <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
+              <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
+            </div>
+          </div>
+
+          <div class="control-card" style="margin-bottom: 24px;">
+            <div class="daily-summary-bar" id="dailyAttendanceSummary"></div>
+
+            <div class="table-wrapper">
+              <table class="periods-attendance-table" id="periodsAttendanceTable">
+                <thead>
+                  <tr>
+                    <th>م</th>
+                    <th>اسم الطالب</th>
+                    <th>الحصة 1</th>
+                    <th>الحصة 2</th>
+                    <th>الحصة 3</th>
+                    <th>الحصة 4</th>
+                    <th>الحصة 5</th>
+                    <th>الحصة 6</th>
+                    <th>الحصة 7</th>
+                    <th>الحصة 8</th>
+                  </tr>
+                </thead>
+                <tbody id="periodsAttendanceTbody"></tbody>
+                <tfoot id="periodsAttendanceTfoot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div class="sub-section" style="margin-top: 24px;">
+            <div class="section-header">
+              <div>
+                <h3>سجل الأيام والغياب</h3>
+                <p class="muted">كل صندوق يعرض اليوم والتاريخ وعدد الغائبين — اضغط عليه لإظهار أو إخفاء قائمة الغياب.</p>
+              </div>
+            </div>
+            <div id="attendanceDaysCardsGrid" class="attendance-days-grid"></div>
+          </div>
+        </div>
+
+        <div id="log-subpanel-exams_store" class="log-subpanel hidden">
+          <div class="question-card" style="margin-bottom: 20px;">
+            <div class="section-header">
+              <div>
+                <h2>مخزن الامتحانات المحفوظة</h2>
+                <p class="muted">أرشيف الامتحانات المنشورة مع الأسئلة والإجابات الصحيحة.</p>
+              </div>
+            </div>
+            <div id="storedExamsArchiveList" class="replies-box"></div>
+          </div>
+
+          <div class="question-card">
+            <div class="section-header">
+              <div>
+                <h2>سجل درجات الطلاب في الامتحانات</h2>
+                <p class="muted">نتائج الطلاب المسجلة عند تسليم كل اختبار.</p>
+              </div>
+            </div>
+            <div class="table-wrapper">
+              <table class="schedule-table">
+                <thead>
+                  <tr>
+                    <th>الطالب</th>
+                    <th>المادة</th>
+                    <th>الامتحان</th>
+                    <th>الدرجة</th>
+                    <th>التاريخ</th>
+                  </tr>
+                </thead>
+                <tbody id="storedGradesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="log-subpanel-activity" class="log-subpanel hidden">
+          <div class="question-card">
+            <h3 style="margin-bottom: 10px;">سجل النشاطات</h3>
+            <div id="activityLogsList" class="replies-box"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <div id="teacherModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teacherModalTitle">
@@ -580,6 +637,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=11"></script>
+  <script src="script.js?v=14"></script>
 </body>
 </html>
