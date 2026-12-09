@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
   <link rel="icon" href="b9d8ece7-be91-4247-980e-158a054ed7a8.jpg" />
 </head>
 <body>
@@ -20,6 +20,7 @@
       <button class="nav-btn" data-page="progress-page" type="button">تقدم المنهج</button>
       <button class="nav-btn" data-page="attendance-page" type="button">الغياب اليومي</button>
       <button class="nav-btn" data-page="forum-page" type="button">المنتدى والمواد</button>
+      <button class="nav-btn" data-page="exams-page" type="button">الاختبارات</button>
     </nav>
 
     <div class="topbar-actions">
@@ -195,7 +196,7 @@
               </tr>
               <tr data-teacher-id="activities">
                 <td>أنشطة</td>
-                <td>منال حسني / رباب فرحان / فاتن فتح الله / دلال الشامي / رضا دكروري / وردة النقراشي</td>
+                <td>مشرف الأنشطة</td>
                 <td><button class="btn btn-primary view-schedule-btn" data-teacher="activities" type="button">مواعيد المدرس</button></td>
               </tr>
             </tbody>
@@ -454,7 +455,78 @@
         <div id="questionsList" class="questions-list"></div>
       </div>
     </section>
+
+    <section id="exams-page" class="page">
+      <div class="section-header">
+        <div>
+          <h1>الاختبارات الإلكترونية</h1>
+          <p class="muted">اختبارات المواد — يمكن لرتبة Owner والمدرس إضافة الاختبارات وإدارتها مباشرة من هنا.</p>
+        </div>
+      </div>
+
+      <div id="examCreatorBox" class="control-card hidden" style="margin-bottom: 24px;">
+        <div class="section-header" style="margin-bottom: 14px;">
+          <div>
+            <h2>إضافة امتحان جديد</h2>
+            <p class="muted">متاح لحسابات Owner و Teacher فقط.</p>
+          </div>
+        </div>
+
+        <form id="createExamForm" class="question-box" style="box-shadow: none; padding: 0; border: none;">
+          <div class="cards-grid two-col">
+            <div>
+              <label for="examSubjectSelect">المادة</label>
+              <select id="examSubjectSelect" class="input-field" required>
+                <option value="لغة عربية">لغة عربية</option>
+                <option value="لغة إنجليزية">لغة إنجليزية</option>
+                <option value="علوم متكاملة">علوم متكاملة</option>
+                <option value="فلسفة ومنطق">فلسفة ومنطق</option>
+                <option value="لغة فرنسية">لغة فرنسية</option>
+                <option value="لغة ألمانية">لغة ألمانية</option>
+                <option value="رياضيات">رياضيات</option>
+                <option value="تاريخ">تاريخ</option>
+                <option value="برمجة">برمجة</option>
+                <option value="تربية دينية إسلامية">تربية دينية إسلامية</option>
+                <option value="تربية دينية مسيحية">تربية دينية مسيحية</option>
+                <option value="أنشطة">أنشطة</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="examTitleInput">عنوان الامتحان</label>
+              <input id="examTitleInput" class="input-field" type="text" placeholder="مثال: اختبار قصير على الوحدة الأولى" required />
+            </div>
+          </div>
+
+          <label for="examDescriptionInput">تعليمات أو وصف الامتحان (اختياري)</label>
+          <input id="examDescriptionInput" class="input-field" type="text" placeholder="مثال: اختر الإجابة الصحيحة لكل سؤال" />
+
+          <div class="sub-section" style="margin-top: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
+              <h3 style="margin: 0;">أسئلة الاختيار من متعدد</h3>
+              <button id="addExamQuestionBtn" class="btn btn-secondary btn-sm" type="button">+ إضافة سؤال</button>
+            </div>
+            <div id="examDraftQuestionsContainer"></div>
+          </div>
+
+          <button class="btn btn-primary" type="submit" style="margin-top: 14px;">نشر الامتحان</button>
+        </form>
+      </div>
+
+      <div id="examsList" class="questions-list"></div>
+    </section>
   </main>
+
+  <div id="teacherModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teacherModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="teacherModalTitle">مواعيد المدرس</h3>
+        <button id="closeTeacherModal" class="btn btn-secondary" type="button">إغلاق</button>
+      </div>
+      <p id="teacherModalSubject" class="muted"></p>
+      <ul id="teacherSlotsList" class="slots-list"></ul>
+    </div>
+  </div>
 
   <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
     <div class="modal-card">
@@ -508,6 +580,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=10"></script>
+  <script src="script.js?v=11"></script>
 </body>
 </html>
