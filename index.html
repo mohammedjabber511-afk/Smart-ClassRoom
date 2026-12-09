@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
   <link rel="icon" href="b9d8ece7-be91-4247-980e-158a054ed7a8.jpg" />
 </head>
 <body>
@@ -323,6 +323,7 @@
           </p>
         </div>
         <div class="daily-attendance-controls">
+          <button id="exportAttendanceCsvBtn" class="btn btn-secondary" type="button">تصدير CSV</button>
           <button id="markAllPresentBtn" class="btn btn-secondary" type="button">تحديد الكل حاضر</button>
           <button id="saveDailyAttendanceBtn" class="btn btn-primary" type="button">حفظ غياب اليوم</button>
         </div>
@@ -395,6 +396,7 @@
         <button class="subject-tab" data-subject="برمجة" type="button">برمجة</button>
         <button class="subject-tab" data-subject="تربية دينية إسلامية" type="button">تربية دينية إسلامية</button>
         <button class="subject-tab" data-subject="تربية دينية مسيحية" type="button">تربية دينية مسيحية</button>
+        <button class="subject-tab" data-subject="تربية رياضية" type="button">تربية رياضية</button>
       </div>
 
       <div class="forum-layout">
@@ -495,9 +497,12 @@
       <p id="signupErrorMsg" class="error-text" style="margin-top: 10px;"></p>
     </div>
   </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=8"></script>
+  <script src="script.js?v=9"></script>
 </body>
 </html>
