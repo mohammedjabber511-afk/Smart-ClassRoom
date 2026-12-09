@@ -41,6 +41,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const signupPasswordInput = document.getElementById("signupPasswordInput");
   const signupErrorMsg = document.getElementById("signupErrorMsg");
 
+  const examCreatorBox = document.getElementById("examCreatorBox");
+  const createExamForm = document.getElementById("createExamForm");
+  const examSubjectSelect = document.getElementById("examSubjectSelect");
+  const examTitleInput = document.getElementById("examTitleInput");
+  const examDescriptionInput = document.getElementById("examDescriptionInput");
+  const addExamQuestionBtn = document.getElementById("addExamQuestionBtn");
+  const examDraftQuestionsContainer = document.getElementById("examDraftQuestionsContainer");
+  const examsList = document.getElementById("examsList");
+
   function showToast(message, type = "info") {
     if (!toastContainer || !message) return;
     const item = document.createElement("div");
@@ -304,6 +313,9 @@ document.addEventListener("DOMContentLoaded", () => {
   curriculumData.forEach((item) => {
     forumData[item.subject] = [];
   });
+
+  let examsData = [];
+  const examAttemptsById = {};
 
   let authToken = localStorage.getItem(TOKEN_STORAGE_KEY) || "";
   let currentUser = null;
@@ -836,6 +848,11 @@ document.addEventListener("DOMContentLoaded", () => {
     return role === "owner" || role === "admin" || role === "teacher";
   }
 
+  function canCreateExam() {
+    const role = getCurrentRole();
+    return role === "owner" || role === "teacher";
+  }
+
   function isOwner() {
     return getCurrentRole() === "owner";
   }
@@ -1255,6 +1272,10 @@ document.addEventListener("DOMContentLoaded", () => {
       saveDailyAttendanceBtn.classList.toggle("hidden", !canToggleAttendance());
     }
 
+    if (examCreatorBox) {
+      examCreatorBox.classList.toggle("hidden", !canCreateExam());
+    }
+
     if (ownerStudentsBox) {
       ownerStudentsBox.classList.toggle("hidden", !isOwner());
     }
@@ -1267,6 +1288,7 @@ document.addEventListener("DOMContentLoaded", () => {
     renderPeriodsSheetTable();
     renderAttendanceDaysDivs();
     renderQuestions();
+    renderExams();
   }
 
   async function loadOwnerDbStudents() {
@@ -1515,6 +1537,319 @@ document.addEventListener("DOMContentLoaded", () => {
       } catch (_) {
         showToast("تعذر الاتصال بالسيرفر", "error");
       }
+    });
+  }
+
+  function createDraftQuestionBlock(index) {
+    const block = document.createElement("div");
+    block.className = "question-card draft-exam-question";
+    block.style.marginBottom = "12px";
+
+    block.innerHTML = `
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
+        <strong>سؤال #${index}</strong>
+        <button type="button" class="btn btn-secondary btn-sm remove-draft-q-btn">حذف السؤال</button>
+      </div>
+
+      <label>نص السؤال</label>
+      <input type="text" class="input-field draft-q-text" placeholder="اكتب نص السؤال هنا..." required />
+
+      <div class="cards-grid two-col">
+        <div>
+          <label>الاختيار 1</label>
+          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الأول" required />
+        </div>
+        <div>
+          <label>الاختيار 2</label>
+          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الثاني" required />
+        </div>
+        <div>
+          <label>الاختيار 3</label>
+          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الثالث (اختياري)" />
+        </div>
+        <div>
+          <label>الاختيار 4</label>
+          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الرابع (اختياري)" />
+        </div>
+      </div>
+
+      <label>رقم الإجابة الصحيحة</label>
+      <select class="input-field draft-q-correct" style="width: auto; margin-bottom: 0;">
+        <option value="0">الاختيار 1</option>
+        <option value="1">الاختيار 2</option>
+        <option value="2">الاختيار 3</option>
+        <option value="3">الاختيار 4</option>
+      </select>
+    `;
+
+    const removeBtn = block.querySelector(".remove-draft-q-btn");
+    if (removeBtn) {
+      removeBtn.addEventListener("click", () => {
+        if (!examDraftQuestionsContainer) return;
+        if (examDraftQuestionsContainer.children.length <= 1) {
+          showToast("يجب أن يحتوي الامتحان على سؤال واحد على الأقل", "error");
+          return;
+        }
+        block.remove();
+        refreshDraftQuestionNumbers();
+      });
+    }
+
+    return block;
+  }
+
+  function refreshDraftQuestionNumbers() {
+    if (!examDraftQuestionsContainer) return;
+    Array.from(examDraftQuestionsContainer.children).forEach((child, idx) => {
+      const labelEl = child.querySelector("strong");
+      if (labelEl) labelEl.textContent = `سؤال #${idx + 1}`;
+    });
+  }
+
+  function initExamDraftForm() {
+    if (!examDraftQuestionsContainer) return;
+    examDraftQuestionsContainer.innerHTML = "";
+    examDraftQuestionsContainer.appendChild(createDraftQuestionBlock(1));
+  }
+
+  if (addExamQuestionBtn && examDraftQuestionsContainer) {
+    addExamQuestionBtn.addEventListener("click", () => {
+      const nextNum = examDraftQuestionsContainer.children.length + 1;
+      examDraftQuestionsContainer.appendChild(createDraftQuestionBlock(nextNum));
+    });
+  }
+
+  if (createExamForm) {
+    createExamForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!canCreateExam()) {
+        showToast("إضافة الامتحانات متاحة لرتبة Owner والمدرس فقط", "error");
+        return;
+      }
+
+      const subject = examSubjectSelect ? examSubjectSelect.value : "لغة عربية";
+      const title = examTitleInput ? examTitleInput.value.trim() : "";
+      const description = examDescriptionInput ? examDescriptionInput.value.trim() : "";
+
+      if (!title) {
+        showToast("اكتب عنوان الامتحان", "error");
+        return;
+      }
+
+      const questionBlocks = examDraftQuestionsContainer
+        ? Array.from(examDraftQuestionsContainer.querySelectorAll(".draft-exam-question"))
+        : [];
+
+      const questionsPayload = [];
+      for (let i = 0; i < questionBlocks.length; i += 1) {
+        const block = questionBlocks[i];
+        const qText = (block.querySelector(".draft-q-text")?.value || "").trim();
+        const optInputs = Array.from(block.querySelectorAll(".draft-q-opt"));
+        const options = optInputs.map((inp) => inp.value.trim()).filter(Boolean);
+        const rawCorrectIndex = Number(block.querySelector(".draft-q-correct")?.value || 0);
+
+        if (!qText || options.length < 2) {
+          showToast(`تأكد من كتابة نص السؤال #${i + 1} واختيارين على الأقل`, "error");
+          return;
+        }
+        const safeCorrectIndex = rawCorrectIndex >= 0 && rawCorrectIndex < options.length ? rawCorrectIndex : 0;
+
+        questionsPayload.push({
+          question_text: qText,
+          options,
+          correct_index: safeCorrectIndex
+        });
+      }
+
+      if (questionsPayload.length === 0) {
+        showToast("أضف سؤالاً واحداً على الأقل", "error");
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/exams`, {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            subject,
+            title,
+            description: description || null,
+            questions: questionsPayload
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(extractErrorMessage(data, "تعذر نشر الامتحان"), "error");
+          return;
+        }
+
+        if (Array.isArray(data.exams)) {
+          examsData = data.exams;
+        } else if (data.exam) {
+          examsData.unshift(data.exam);
+        }
+
+        if (examTitleInput) examTitleInput.value = "";
+        if (examDescriptionInput) examDescriptionInput.value = "";
+        initExamDraftForm();
+        renderExams();
+        showToast("تم نشر الامتحان بنجاح", "success");
+      } catch (_) {
+        showToast("تعذر الاتصال بالسيرفر أثناء نشر الامتحان", "error");
+      }
+    });
+  }
+
+  function renderExams() {
+    if (!examsList) return;
+    examsList.innerHTML = "";
+
+    if (!Array.isArray(examsData) || examsData.length === 0) {
+      examsList.innerHTML = `
+        <div class="question-card">
+          <p class="muted">لا توجد اختبارات منشورة حالياً.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const canDeleteExam = canCreateExam();
+
+    examsData.forEach((exam) => {
+      const card = document.createElement("article");
+      card.className = "question-card";
+
+      const questions = Array.isArray(exam.questions) ? exam.questions : [];
+      const savedAttempt = examAttemptsById[exam.id] || null;
+
+      const questionsHTML = questions
+        .map((q, qIdx) => {
+          const opts = Array.isArray(q.options) ? q.options : [];
+          const optionsHTML = opts
+            .map((optText, oIdx) => {
+              const isChecked = savedAttempt && Number(savedAttempt.answers?.[qIdx]) === oIdx;
+              const isCorrectChoice = savedAttempt && Number(q.correct_index) === oIdx;
+              const isWrongPicked = savedAttempt && isChecked && !isCorrectChoice;
+
+              let markerText = "";
+              if (savedAttempt) {
+                if (isCorrectChoice) markerText = " — (إجابة صحيحة)";
+                else if (isWrongPicked) markerText = " — (اختيارك)";
+              }
+
+              return `
+                <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; cursor: pointer;">
+                  <input
+                    type="radio"
+                    name="exam_${escapeHTML(exam.id)}_q_${qIdx}"
+                    value="${oIdx}"
+                    ${isChecked ? "checked" : ""}
+                  />
+                  <span>${escapeHTML(optText)}${escapeHTML(markerText)}</span>
+                </label>
+              `;
+            })
+            .join("");
+
+          return `
+            <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color, #e2e8f0);">
+              <div style="font-weight: 600; margin-bottom: 8px;">${qIdx + 1}. ${escapeHTML(q.question_text)}</div>
+              <div>${optionsHTML}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      const resultBannerHTML = savedAttempt
+        ? `
+          <div class="reply-item teacher-reply" style="margin-top: 12px;">
+            <strong>نتيجتك: ${savedAttempt.score} من ${savedAttempt.total}</strong>
+          </div>
+        `
+        : "";
+
+      card.innerHTML = `
+        <div class="question-meta">
+          <span>المادة: <strong>${escapeHTML(exam.subject || "")}</strong> • بواسطة: ${escapeHTML(exam.created_by || "مدرس")}</span>
+          ${
+            canDeleteExam
+              ? `<button type="button" class="btn btn-secondary btn-sm delete-exam-btn" data-exam-id="${escapeHTML(exam.id)}">حذف الامتحان</button>`
+              : ""
+          }
+        </div>
+        <h3 class="question-title">${escapeHTML(exam.title || "")}</h3>
+        ${exam.description ? `<p class="question-body">${escapeHTML(exam.description)}</p>` : ""}
+        <form class="take-exam-form" data-exam-id="${escapeHTML(exam.id)}">
+          ${questionsHTML}
+          <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="submit" class="btn btn-primary">تسليم الإجابات وحساب الدرجة</button>
+          </div>
+        </form>
+        <div class="exam-result-box">${resultBannerHTML}</div>
+      `;
+
+      const deleteBtn = card.querySelector(".delete-exam-btn");
+      if (deleteBtn) {
+        deleteBtn.addEventListener("click", async () => {
+          if (!canCreateExam()) return;
+          const backupExams = [...examsData];
+          examsData = examsData.filter((item) => String(item.id) !== String(exam.id));
+          renderExams();
+
+          try {
+            const res = await fetch(`${API_BASE_URL}/api/exams/${exam.id}`, {
+              method: "DELETE",
+              headers: authHeaders()
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && Array.isArray(data.exams)) {
+              examsData = data.exams;
+              renderExams();
+              showToast("تم حذف الامتحان", "info");
+            } else if (!res.ok) {
+              examsData = backupExams;
+              renderExams();
+              showToast(extractErrorMessage(data, "تعذر حذف الامتحان"), "error");
+            }
+          } catch (_) {
+            examsData = backupExams;
+            renderExams();
+            showToast("تعذر الاتصال بالسيرفر", "error");
+          }
+        });
+      }
+
+      const takeExamForm = card.querySelector(".take-exam-form");
+      if (takeExamForm) {
+        takeExamForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const answers = {};
+          let score = 0;
+
+          for (let qIdx = 0; qIdx < questions.length; qIdx += 1) {
+            const selected = takeExamForm.querySelector(`input[name="exam_${CSS.escape(String(exam.id))}_q_${qIdx}"]:checked`);
+            if (!selected) {
+              showToast(`اختر إجابة للسؤال رقم ${qIdx + 1}`, "error");
+              return;
+            }
+            const chosenIdx = Number(selected.value);
+            answers[qIdx] = chosenIdx;
+            if (chosenIdx === Number(questions[qIdx].correct_index)) {
+              score += 1;
+            }
+          }
+
+          examAttemptsById[exam.id] = {
+            score,
+            total: questions.length,
+            answers
+          };
+          renderExams();
+          showToast(`درجتك: ${score} من ${questions.length}`, "success");
+        });
+      }
+
+      examsList.appendChild(card);
     });
   }
 
@@ -2244,6 +2579,11 @@ document.addEventListener("DOMContentLoaded", () => {
         renderQuestions();
       }
 
+      if (Array.isArray(data.exams)) {
+        examsData = data.exams;
+        renderExams();
+      }
+
       localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, todayStr);
       currentAttendanceDate = todayStr;
       updateAttendanceHeaderUI();
@@ -2258,6 +2598,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  initExamDraftForm();
   checkDayRolloverAndSync();
   renderRoomState();
   renderStudents();
@@ -2265,6 +2606,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderPeriodsSheetTable();
   renderAttendanceDaysDivs();
   renderQuestions();
+  renderExams();
   applyRolePermissionsUI();
   verifyExistingSession();
   syncWithBackend();
