@@ -16,6 +16,12 @@ document.addEventListener("DOMContentLoaded", () => {
     { num: 8, label: "الحصة الثامنة", shortLabel: "الحصة 8" }
   ];
 
+  const LOG_SUBTABS = [
+    { key: "attendance", label: "الغياب اليومي" },
+    { key: "exams_store", label: "مخزن الامتحانات والدرجات" },
+    { key: "activity", label: "سجل النشاطات" }
+  ];
+
   const navButtons = document.querySelectorAll(".nav-btn");
   const pages = document.querySelectorAll(".page");
   const themeToggleBtn = document.getElementById("themeToggleBtn");
@@ -49,6 +55,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const addExamQuestionBtn = document.getElementById("addExamQuestionBtn");
   const examDraftQuestionsContainer = document.getElementById("examDraftQuestionsContainer");
   const examsList = document.getElementById("examsList");
+
+  const logsRestrictedBox = document.getElementById("logsRestrictedBox");
+  const logsContentBox = document.getElementById("logsContentBox");
+  const logsVisibilityCard = document.getElementById("logsVisibilityCard");
+  const logsSubtabsBar = document.getElementById("logsSubtabsBar");
+  const logsTeacherVisibilityControls = document.getElementById("logsTeacherVisibilityControls");
+  const storedExamsArchiveList = document.getElementById("storedExamsArchiveList");
+  const storedGradesTableBody = document.getElementById("storedGradesTableBody");
+  const activityLogsList = document.getElementById("activityLogsList");
 
   function showToast(message, type = "info") {
     if (!toastContainer || !message) return;
@@ -315,7 +330,16 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   let examsData = [];
+  let gradesData = [];
+  let logsEntries = [];
   const examAttemptsById = {};
+
+  let activeLogSubtab = "attendance";
+  let teacherVisibleSubtabs = {
+    attendance: false,
+    exams_store: true,
+    activity: false
+  };
 
   let authToken = localStorage.getItem(TOKEN_STORAGE_KEY) || "";
   let currentUser = null;
@@ -324,6 +348,85 @@ document.addEventListener("DOMContentLoaded", () => {
     currentUser = rawUser ? JSON.parse(rawUser) : null;
   } catch (_) {
     currentUser = null;
+  }
+
+  function escapeHTML(str) {
+    return String(str)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function extractErrorMessage(errData, fallbackText) {
+    if (!errData) return fallbackText;
+    if (typeof errData.detail === "string") return errData.detail;
+    if (Array.isArray(errData.detail)) {
+      const messages = errData.detail
+        .map((item) => (typeof item === "string" ? item : item?.msg))
+        .filter(Boolean);
+      if (messages.length > 0) return messages.join(" — ");
+    }
+    if (typeof errData.message === "string") return errData.message;
+    return fallbackText;
+  }
+
+  function getCurrentRole() {
+    return String(currentUser?.role || "").trim().toLowerCase();
+  }
+
+  function getRoleLabel(role) {
+    const cleanRole = String(role || "").trim().toLowerCase();
+    if (cleanRole === "owner") return "مالك النظام (Owner)";
+    if (cleanRole === "admin") return "مشرف (Admin)";
+    if (cleanRole === "teacher") return "مدرس (Teacher)";
+    return "طالب (Student)";
+  }
+
+  function isOwnerOrAdmin() {
+    const role = getCurrentRole();
+    return role === "owner" || role === "admin";
+  }
+
+  function canControlRoom() {
+    return isOwnerOrAdmin();
+  }
+
+  function canToggleAttendance() {
+    return isOwnerOrAdmin();
+  }
+
+  function canReplyForum() {
+    const role = getCurrentRole();
+    return role === "owner" || role === "admin" || role === "teacher";
+  }
+
+  function canDeleteForumItem() {
+    const role = getCurrentRole();
+    return role === "owner" || role === "admin" || role === "teacher";
+  }
+
+  function canCreateExam() {
+    const role = getCurrentRole();
+    return role === "owner" || role === "teacher";
+  }
+
+  function isOwner() {
+    return getCurrentRole() === "owner";
+  }
+
+  function canTeacherSeeSubtab(subtabKey) {
+    return Boolean(teacherVisibleSubtabs[subtabKey]);
+  }
+
+  function canAccessLogsTab() {
+    const role = getCurrentRole();
+    if (role === "owner" || role === "admin") return true;
+    if (role === "teacher") {
+      return LOG_SUBTABS.some((st) => Boolean(teacherVisibleSubtabs[st.key]));
+    }
+    return false;
   }
 
   function getLocalTodayISO() {
@@ -803,60 +906,6 @@ document.addEventListener("DOMContentLoaded", () => {
     exportAttendanceCsvBtn.addEventListener("click", exportTodayAttendanceToCSV);
   }
 
-  function extractErrorMessage(errData, fallbackText) {
-    if (!errData) return fallbackText;
-    if (typeof errData.detail === "string") return errData.detail;
-    if (Array.isArray(errData.detail)) {
-      const messages = errData.detail
-        .map((item) => (typeof item === "string" ? item : item?.msg))
-        .filter(Boolean);
-      if (messages.length > 0) return messages.join(" — ");
-    }
-    if (typeof errData.message === "string") return errData.message;
-    return fallbackText;
-  }
-
-  function getCurrentRole() {
-    return String(currentUser?.role || "").trim().toLowerCase();
-  }
-
-  function getRoleLabel(role) {
-    const cleanRole = String(role || "").trim().toLowerCase();
-    if (cleanRole === "owner") return "مالك النظام (Owner)";
-    if (cleanRole === "admin") return "مشرف (Admin)";
-    if (cleanRole === "teacher") return "مدرس (Teacher)";
-    return "طالب (Student)";
-  }
-
-  function canControlRoom() {
-    const role = getCurrentRole();
-    return role === "owner" || role === "admin";
-  }
-
-  function canToggleAttendance() {
-    const role = getCurrentRole();
-    return role === "owner" || role === "admin";
-  }
-
-  function canReplyForum() {
-    const role = getCurrentRole();
-    return role === "owner" || role === "admin" || role === "teacher";
-  }
-
-  function canDeleteForumItem() {
-    const role = getCurrentRole();
-    return role === "owner" || role === "admin" || role === "teacher";
-  }
-
-  function canCreateExam() {
-    const role = getCurrentRole();
-    return role === "owner" || role === "teacher";
-  }
-
-  function isOwner() {
-    return getCurrentRole() === "owner";
-  }
-
   function saveAuthSession(token, user) {
     authToken = token || "";
     currentUser = user || null;
@@ -878,6 +927,209 @@ document.addEventListener("DOMContentLoaded", () => {
       headers.Authorization = `Bearer ${authToken}`;
     }
     return headers;
+  }
+
+  function switchLogSubtab(subtabKey) {
+    activeLogSubtab = subtabKey;
+
+    if (logsSubtabsBar) {
+      logsSubtabsBar.querySelectorAll(".subject-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.logSubtab === subtabKey);
+      });
+    }
+
+    LOG_SUBTABS.forEach((st) => {
+      const panel = document.getElementById(`log-subpanel-${st.key}`);
+      if (panel) {
+        panel.classList.toggle("hidden", st.key !== subtabKey);
+      }
+    });
+
+    if (subtabKey === "attendance") {
+      renderPeriodsSheetTable();
+      renderAttendanceDaysDivs();
+    } else if (subtabKey === "exams_store") {
+      renderStoredExamsAndGrades();
+    } else if (subtabKey === "activity") {
+      renderActivityLogsList();
+    }
+  }
+
+  function applyLogsSubtabsVisibility() {
+    const role = getCurrentRole();
+    const staffAdmin = role === "owner" || role === "admin";
+    const allowedKeys = [];
+
+    if (logsSubtabsBar) {
+      logsSubtabsBar.querySelectorAll(".subject-tab").forEach((btn) => {
+        const key = btn.dataset.logSubtab;
+        const allowed = staffAdmin || (role === "teacher" && canTeacherSeeSubtab(key));
+        btn.classList.toggle("hidden", !allowed);
+        if (allowed) allowedKeys.push(key);
+      });
+    }
+
+    if (allowedKeys.length > 0 && !allowedKeys.includes(activeLogSubtab)) {
+      switchLogSubtab(allowedKeys[0]);
+    } else if (allowedKeys.includes(activeLogSubtab)) {
+      switchLogSubtab(activeLogSubtab);
+    }
+  }
+
+  function renderLogsTeacherVisibilityControls() {
+    if (!logsTeacherVisibilityControls || !logsVisibilityCard) return;
+
+    const canManage = isOwnerOrAdmin();
+    logsVisibilityCard.classList.toggle("hidden", !canManage);
+    if (!canManage) {
+      logsTeacherVisibilityControls.innerHTML = "";
+      return;
+    }
+
+    logsTeacherVisibilityControls.innerHTML = "";
+    LOG_SUBTABS.forEach((st) => {
+      const isVisible = Boolean(teacherVisibleSubtabs[st.key]);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `btn ${isVisible ? "btn-primary" : "btn-secondary"} btn-sm`;
+      btn.textContent = `${st.label} للمدرس: ${isVisible ? "ظاهر" : "مخفي"}`;
+
+      btn.addEventListener("click", async () => {
+        teacherVisibleSubtabs = {
+          ...teacherVisibleSubtabs,
+          [st.key]: !isVisible
+        };
+        renderLogsTeacherVisibilityControls();
+        applyRolePermissionsUI();
+
+        try {
+          const res = await fetch(`${API_BASE_URL}/api/logs/subtabs`, {
+            method: "PUT",
+            headers: authHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ teacher_visible: teacherVisibleSubtabs })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.teacher_visible) {
+            teacherVisibleSubtabs = { ...teacherVisibleSubtabs, ...data.teacher_visible };
+            renderLogsTeacherVisibilityControls();
+            applyRolePermissionsUI();
+            loadLogsDataFromBackend();
+            showToast("تم تحديث إعدادات ظهور التبويبات للمدرسين", "success");
+          }
+        } catch (_) {}
+      });
+
+      logsTeacherVisibilityControls.appendChild(btn);
+    });
+  }
+
+  function renderStoredExamsAndGrades() {
+    if (storedExamsArchiveList) {
+      storedExamsArchiveList.innerHTML = "";
+      if (!Array.isArray(examsData) || examsData.length === 0) {
+        storedExamsArchiveList.innerHTML = `<p class="muted">لا توجد امتحانات مخزنة حتى الآن.</p>`;
+      } else {
+        examsData.forEach((ex) => {
+          const questions = Array.isArray(ex.questions) ? ex.questions : [];
+          const createdText = ex.created_at ? new Date(ex.created_at).toLocaleString("ar-EG") : "--";
+          const questionsSummary = questions
+            .map((q, idx) => {
+              const correctOpt = Array.isArray(q.options) ? q.options[q.correct_index] || "" : "";
+              return `<div style="margin-top: 6px; font-size: 0.9rem;">${idx + 1}. ${escapeHTML(q.question_text)} — <strong>الإجابة الصحيحة: ${escapeHTML(correctOpt)}</strong></div>`;
+            })
+            .join("");
+
+          const itemDiv = document.createElement("div");
+          itemDiv.className = "reply-item";
+          itemDiv.innerHTML = `
+            <div class="reply-author" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span>${escapeHTML(ex.title || "")} — <span class="muted">${escapeHTML(ex.subject || "")}</span></span>
+              <span class="muted" style="font-size: 0.82rem;">بواسطة: ${escapeHTML(ex.created_by || "مدرس")} • ${escapeHTML(createdText)}</span>
+            </div>
+            ${ex.description ? `<div class="muted">${escapeHTML(ex.description)}</div>` : ""}
+            <div>${questionsSummary}</div>
+          `;
+          storedExamsArchiveList.appendChild(itemDiv);
+        });
+      }
+    }
+
+    if (storedGradesTableBody) {
+      storedGradesTableBody.innerHTML = "";
+      if (!Array.isArray(gradesData) || gradesData.length === 0) {
+        storedGradesTableBody.innerHTML = `<tr><td colspan="5" class="muted">لا توجد درجات مسجلة بعد.</td></tr>`;
+      } else {
+        gradesData.forEach((g) => {
+          const dt = g.submitted_at ? new Date(g.submitted_at).toLocaleString("ar-EG") : "--";
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${escapeHTML(g.student_name || "طالب")}</td>
+            <td>${escapeHTML(g.subject || "")}</td>
+            <td>${escapeHTML(g.exam_title || "")}</td>
+            <td><strong>${escapeHTML(g.score)} / ${escapeHTML(g.total)}</strong></td>
+            <td>${escapeHTML(dt)}</td>
+          `;
+          storedGradesTableBody.appendChild(tr);
+        });
+      }
+    }
+  }
+
+  function renderActivityLogsList() {
+    if (!activityLogsList) return;
+    activityLogsList.innerHTML = "";
+    if (!Array.isArray(logsEntries) || logsEntries.length === 0) {
+      activityLogsList.innerHTML = `<p class="muted">لا توجد نشاطات مسجلة حتى الآن.</p>`;
+      return;
+    }
+
+    logsEntries.forEach((entry) => {
+      const dt = entry.created_at ? new Date(entry.created_at).toLocaleString("ar-EG") : "--";
+      const div = document.createElement("div");
+      div.className = "reply-item";
+      div.innerHTML = `
+        <div class="reply-author">${escapeHTML(entry.actor || "النظام")} <span class="muted">(${escapeHTML(entry.action || "")})</span></div>
+        <div>${escapeHTML(entry.details || "")}</div>
+        <div class="muted" style="font-size: 0.8rem;">${escapeHTML(dt)}</div>
+      `;
+      activityLogsList.appendChild(div);
+    });
+  }
+
+  async function loadLogsDataFromBackend() {
+    if (!authToken || !canAccessLogsTab()) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/logs`, {
+        headers: authHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.teacher_visible && typeof data.teacher_visible === "object") {
+        teacherVisibleSubtabs = { ...teacherVisibleSubtabs, ...data.teacher_visible };
+      }
+      if (Array.isArray(data.grades)) {
+        gradesData = data.grades;
+      }
+      if (Array.isArray(data.exams)) {
+        examsData = data.exams;
+      }
+      if (Array.isArray(data.logs)) {
+        logsEntries = data.logs;
+      }
+      renderLogsTeacherVisibilityControls();
+      renderStoredExamsAndGrades();
+      renderActivityLogsList();
+      applyLogsSubtabsVisibility();
+    } catch (_) {}
+  }
+
+  if (logsSubtabsBar) {
+    logsSubtabsBar.querySelectorAll(".subject-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.logSubtab;
+        if (key) switchLogSubtab(key);
+      });
+    });
   }
 
   function compressImageFileToDataURL(file, maxSide = 1280, quality = 0.8) {
@@ -1229,6 +1481,7 @@ document.addEventListener("DOMContentLoaded", () => {
           renderRoomState();
         }
         renderAttendanceDaysDivs();
+        loadLogsDataFromBackend();
         showToast(`تم حفظ غياب يوم ${currentAttendanceDate} بنجاح.`, "success");
       } catch (_) {
         showToast("تعذر الاتصال بالسيرفر أثناء حفظ الغياب", "error");
@@ -1276,6 +1529,27 @@ document.addEventListener("DOMContentLoaded", () => {
       examCreatorBox.classList.toggle("hidden", !canCreateExam());
     }
 
+    const logsNavBtn = document.querySelector('.nav-btn[data-page="logs-page"]');
+    const hasLogsAccess = canAccessLogsTab();
+    if (logsNavBtn) {
+      logsNavBtn.classList.toggle("hidden", !hasLogsAccess);
+    }
+    if (logsRestrictedBox) {
+      logsRestrictedBox.classList.toggle("hidden", hasLogsAccess);
+    }
+    if (logsContentBox) {
+      logsContentBox.classList.toggle("hidden", !hasLogsAccess);
+    }
+    if (!hasLogsAccess && document.getElementById("logs-page")?.classList.contains("active")) {
+      activatePage("schedule-page", true);
+    }
+
+    if (hasLogsAccess) {
+      renderLogsTeacherVisibilityControls();
+      applyLogsSubtabsVisibility();
+      loadLogsDataFromBackend();
+    }
+
     if (ownerStudentsBox) {
       ownerStudentsBox.classList.toggle("hidden", !isOwner());
     }
@@ -1289,6 +1563,7 @@ document.addEventListener("DOMContentLoaded", () => {
     renderAttendanceDaysDivs();
     renderQuestions();
     renderExams();
+    renderStoredExamsAndGrades();
   }
 
   async function loadOwnerDbStudents() {
@@ -1693,6 +1968,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (examDescriptionInput) examDescriptionInput.value = "";
         initExamDraftForm();
         renderExams();
+        renderStoredExamsAndGrades();
+        loadLogsDataFromBackend();
         showToast("تم نشر الامتحان بنجاح", "success");
       } catch (_) {
         showToast("تعذر الاتصال بالسيرفر أثناء نشر الامتحان", "error");
@@ -1795,6 +2072,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const backupExams = [...examsData];
           examsData = examsData.filter((item) => String(item.id) !== String(exam.id));
           renderExams();
+          renderStoredExamsAndGrades();
 
           try {
             const res = await fetch(`${API_BASE_URL}/api/exams/${exam.id}`, {
@@ -1805,15 +2083,19 @@ document.addEventListener("DOMContentLoaded", () => {
             if (res.ok && Array.isArray(data.exams)) {
               examsData = data.exams;
               renderExams();
+              renderStoredExamsAndGrades();
+              loadLogsDataFromBackend();
               showToast("تم حذف الامتحان", "info");
             } else if (!res.ok) {
               examsData = backupExams;
               renderExams();
+              renderStoredExamsAndGrades();
               showToast(extractErrorMessage(data, "تعذر حذف الامتحان"), "error");
             }
           } catch (_) {
             examsData = backupExams;
             renderExams();
+            renderStoredExamsAndGrades();
             showToast("تعذر الاتصال بالسيرفر", "error");
           }
         });
@@ -1821,13 +2103,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const takeExamForm = card.querySelector(".take-exam-form");
       if (takeExamForm) {
-        takeExamForm.addEventListener("submit", (e) => {
+        takeExamForm.addEventListener("submit", async (e) => {
           e.preventDefault();
           const answers = {};
           let score = 0;
 
           for (let qIdx = 0; qIdx < questions.length; qIdx += 1) {
-            const selected = takeExamForm.querySelector(`input[name="exam_${CSS.escape(String(exam.id))}_q_${qIdx}"]:checked`);
+            const selected = takeExamForm.querySelector(
+              `input[name="exam_${CSS.escape(String(exam.id))}_q_${qIdx}"]:checked`
+            );
             if (!selected) {
               showToast(`اختر إجابة للسؤال رقم ${qIdx + 1}`, "error");
               return;
@@ -1846,6 +2130,31 @@ document.addEventListener("DOMContentLoaded", () => {
           };
           renderExams();
           showToast(`درجتك: ${score} من ${questions.length}`, "success");
+
+          const studentName =
+            (currentUser && currentUser.full_name) ||
+            (authorInput && authorInput.value.trim()) ||
+            "طالب";
+
+          try {
+            const res = await fetch(`${API_BASE_URL}/api/grades`, {
+              method: "POST",
+              headers: authHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({
+                exam_id: Number(exam.id),
+                exam_title: exam.title || "",
+                subject: exam.subject || "",
+                student_name: studentName,
+                score,
+                total: questions.length
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && Array.isArray(data.grades)) {
+              gradesData = data.grades;
+              renderStoredExamsAndGrades();
+            }
+          } catch (_) {}
         });
       }
 
@@ -1867,6 +2176,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (saveToStorage) {
       localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, targetId);
     }
+
+    if (targetId === "logs-page" && canAccessLogsTab()) {
+      renderLogsTeacherVisibilityControls();
+      applyLogsSubtabsVisibility();
+      loadLogsDataFromBackend();
+    }
   }
 
   navButtons.forEach((btn) => {
@@ -1875,7 +2190,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  const savedPageId = localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
+  const rawSavedPageId = localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
+  const savedPageId = rawSavedPageId === "attendance-page" ? "logs-page" : rawSavedPageId;
   const initialPageId =
     (savedPageId && document.getElementById(savedPageId) && savedPageId) ||
     document.querySelector(".page.active")?.id ||
@@ -2077,15 +2393,6 @@ document.addEventListener("DOMContentLoaded", () => {
       `;
       curriculumGrid.appendChild(card);
     });
-  }
-
-  function escapeHTML(str) {
-    return String(str)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#039;");
   }
 
   function renderMediaAttachmentHTML(imageData, audioData) {
@@ -2582,6 +2889,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (Array.isArray(data.exams)) {
         examsData = data.exams;
         renderExams();
+        renderStoredExamsAndGrades();
       }
 
       localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, todayStr);
@@ -2591,6 +2899,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (isNewDay && canToggleAttendance()) {
         resetAllStudentsPresentForNewDay(todayStr);
+      }
+
+      if (canAccessLogsTab()) {
+        applyRolePermissionsUI();
       }
     } catch (_) {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
@@ -2607,6 +2919,8 @@ document.addEventListener("DOMContentLoaded", () => {
   renderAttendanceDaysDivs();
   renderQuestions();
   renderExams();
+  renderStoredExamsAndGrades();
+  renderActivityLogsList();
   applyRolePermissionsUI();
   verifyExistingSession();
   syncWithBackend();
