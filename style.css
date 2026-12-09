@@ -10,6 +10,8 @@
   --primary-soft: rgba(37, 99, 235, 0.12);
   --success: #15803d;
   --success-soft: rgba(21, 128, 61, 0.14);
+  --warning: #b45309;
+  --warning-soft: rgba(245, 158, 11, 0.18);
   --neutral-soft: rgba(100, 116, 139, 0.14);
   --mark-bg: #fde047;
   --mark-text: #1e293b;
@@ -29,6 +31,8 @@
   --primary-soft: rgba(59, 130, 246, 0.18);
   --success: #4ade80;
   --success-soft: rgba(74, 222, 128, 0.16);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.2);
   --neutral-soft: rgba(148, 163, 184, 0.16);
   --mark-bg: #eab308;
   --mark-text: #0f172a;
@@ -352,6 +356,12 @@ tr:last-child td {
   border-color: rgba(220, 38, 38, 0.35);
 }
 
+.period-mark-btn.escaped {
+  background-color: var(--warning-soft);
+  color: var(--warning);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
 [data-theme="dark"] .period-mark-btn.absent {
   background-color: rgba(248, 113, 113, 0.18);
   color: #f87171;
@@ -670,6 +680,11 @@ tr:last-child td {
   color: #dc2626;
 }
 
+.attendance-tag.escaped {
+  background-color: var(--warning-soft);
+  color: var(--warning);
+}
+
 [data-theme="dark"] .attendance-tag.absent {
   background-color: rgba(248, 113, 113, 0.16);
   color: #f87171;
@@ -951,6 +966,49 @@ tr:last-child td {
 
 [data-theme="dark"] .error-text {
   color: #f87171;
+}
+
+.toast-container {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+}
+
+.toast-item {
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-right: 4px solid var(--primary);
+  border-radius: 10px;
+  padding: 11px 14px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  animation: toastSlideIn 0.2s ease;
+}
+
+.toast-item.success {
+  border-right-color: var(--success);
+}
+
+.toast-item.error {
+  border-right-color: #dc2626;
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .site-footer {
