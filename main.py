@@ -31,13 +31,13 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.5.0")
+app = FastAPI(title="Smart Classroom API", version="3.6.0")
 
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "ALLOWED_ORIGINS",
-        "https://mohammedjabber511-afk.github.io,http://localhost:5500,http://127.0.0.1:5500",
+        "[https://mohammedjabber511-afk.github.io](https://mohammedjabber511-afk.github.io),http://localhost:5500,[http://127.0.0.1:5500](http://127.0.0.1:5500)",
     ).split(",")
     if origin.strip()
 ]
@@ -66,6 +66,7 @@ PERIOD_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8]
 DEFAULT_TEACHER_VISIBLE_SUBTABS = {
     "attendance": False,
     "exams_store": True,
+    "students_roles": False,
     "activity": False,
 }
 
@@ -1055,7 +1056,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.5.0",
+        "version": "3.6.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
