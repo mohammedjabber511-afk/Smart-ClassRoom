@@ -19,6 +19,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const navButtons = document.querySelectorAll(".nav-btn");
   const pages = document.querySelectorAll(".page");
   const themeToggleBtn = document.getElementById("themeToggleBtn");
+  const toastContainer = document.getElementById("toastContainer");
 
   const currentUserBadge = document.getElementById("currentUserBadge");
   const openLoginBtn = document.getElementById("openLoginBtn");
@@ -39,6 +40,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const signupEmailInput = document.getElementById("signupEmailInput");
   const signupPasswordInput = document.getElementById("signupPasswordInput");
   const signupErrorMsg = document.getElementById("signupErrorMsg");
+
+  function showToast(message, type = "info") {
+    if (!toastContainer || !message) return;
+    const item = document.createElement("div");
+    item.className = `toast-item ${type}`;
+    item.textContent = message;
+    toastContainer.appendChild(item);
+    setTimeout(() => {
+      item.remove();
+    }, 3500);
+  }
 
   const teacherSchedules = {
     arabic: {
@@ -225,6 +237,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const attendanceDayNameLabel = document.getElementById("attendanceDayNameLabel");
   const todayDateLabel = document.getElementById("todayDateLabel");
+  const exportAttendanceCsvBtn = document.getElementById("exportAttendanceCsvBtn");
   const markAllPresentBtn = document.getElementById("markAllPresentBtn");
   const saveDailyAttendanceBtn = document.getElementById("saveDailyAttendanceBtn");
   const dailyAttendanceSummary = document.getElementById("dailyAttendanceSummary");
@@ -251,7 +264,8 @@ document.addEventListener("DOMContentLoaded", () => {
     { subject: "تاريخ", lesson: "الحياة الادارية والسياسية في مصر الفرعونية" },
     { subject: "برمجة", lesson: "الدوائر المنطقية" },
     { subject: "تربية دينية إسلامية", lesson: "الرسول صلى الله عليه وسلم زوجا" },
-    { subject: "تربية دينية مسيحية", lesson: "المحبة المسيحية وقبول الآخر" }
+    { subject: "تربية دينية مسيحية", lesson: "المحبة المسيحية وقبول الآخر" },
+    { subject: "تربية رياضية", lesson: "اللياقة البدنية والألعاب الجماعية" }
   ];
 
   const curriculumGrid = document.getElementById("curriculumGrid");
@@ -334,12 +348,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let attendanceDaysList = [];
   const expandedAttendanceDays = new Set();
 
-  /**
-   * Computes status per period for a student:
-   * - "present" ("ح"): present in this period
-   * - "escaped" ("ه"): absent in this period AFTER having been present in an earlier period of the day
-   * - "absent" ("غ"): absent in this period without having been present in any earlier period
-   */
   function getStudentPeriodStatuses(studentId, periodsGridObj = periodsAttendanceGrid) {
     const statuses = {};
     let wasPresentBefore = false;
@@ -738,6 +746,44 @@ document.addEventListener("DOMContentLoaded", () => {
     `;
   }
 
+  function exportTodayAttendanceToCSV() {
+    const headers = ["م", "اسم الطالب", ...PERIODS.map((p) => p.shortLabel)];
+    const rows = [headers];
+
+    studentsData.forEach((st) => {
+      const statuses = getStudentPeriodStatuses(st.id, periodsAttendanceGrid);
+      const cells = PERIODS.map((p) => {
+        if (statuses[p.num] === "escaped") return "ه";
+        if (statuses[p.num] === "absent") return "غ";
+        return "ح";
+      });
+      rows.push([String(st.id), st.name, ...cells]);
+    });
+
+    const csvContent =
+      "\uFEFF" +
+      rows
+        .map((row) =>
+          row.map((val) => `"${String(val).replaceAll('"', '""')}"`).join(",")
+        )
+        .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `attendance_${currentAttendanceDate}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast("تم تصدير ملف الغياب CSV بنجاح", "success");
+  }
+
+  if (exportAttendanceCsvBtn) {
+    exportAttendanceCsvBtn.addEventListener("click", exportTodayAttendanceToCSV);
+  }
+
   function extractErrorMessage(errData, fallbackText) {
     if (!errData) return fallbackText;
     if (typeof errData.detail === "string") return errData.detail;
@@ -900,7 +946,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("المتصفح لا يدعم تسجيل الصوت المباشر. يمكنك رفع ملف صوتي بدلاً من ذلك.");
+        showToast("المتصفح لا يدعم تسجيل الصوت المباشر. يمكنك رفع ملف صوتي بدلاً من ذلك.", "error");
         return;
       }
 
@@ -924,7 +970,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const dataUrl = await readBlobAsDataURL(audioBlob);
             onRecorded(dataUrl);
           } catch (err) {
-            alert(err.message || "تعذر حفظ التسجيل الصوتي");
+            showToast(err.message || "تعذر حفظ التسجيل الصوتي", "error");
           }
         };
 
@@ -951,7 +997,7 @@ document.addEventListener("DOMContentLoaded", () => {
       } catch (_) {
         stopStreamTracks();
         resetRecordingUI();
-        alert("تعذر الوصول إلى المايكروفون. تأكد من السماح بإذن المايكروفون في المتصفح.");
+        showToast("تعذر الوصول إلى المايكروفون. تأكد من السماح بإذن المايكروفون في المتصفح.", "error");
       }
     }
 
@@ -1011,7 +1057,7 @@ document.addEventListener("DOMContentLoaded", () => {
         questionPendingImage = await compressImageFileToDataURL(file);
         updateQuestionMediaPreviews();
       } catch (err) {
-        alert(err.message || "تعذر تحميل الصورة");
+        showToast(err.message || "تعذر تحميل الصورة", "error");
       } finally {
         questionImageInput.value = "";
       }
@@ -1026,7 +1072,7 @@ document.addEventListener("DOMContentLoaded", () => {
         questionPendingAudio = await readBlobAsDataURL(file);
         updateQuestionMediaPreviews();
       } catch (err) {
-        alert(err.message || "تعذر تحميل الملف الصوتي");
+        showToast(err.message || "تعذر تحميل الملف الصوتي", "error");
       } finally {
         questionAudioFileInput.value = "";
       }
@@ -1147,7 +1193,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          alert(extractErrorMessage(data, "تعذر حفظ غياب اليوم"));
+          showToast(extractErrorMessage(data, "تعذر حفظ غياب اليوم"), "error");
           return;
         }
         localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, currentAttendanceDate);
@@ -1159,9 +1205,9 @@ document.addEventListener("DOMContentLoaded", () => {
           renderRoomState();
         }
         renderAttendanceDaysDivs();
-        alert(`تم حفظ غياب يوم ${currentAttendanceDate} بنجاح.`);
+        showToast(`تم حفظ غياب يوم ${currentAttendanceDate} بنجاح.`, "success");
       } catch (_) {
-        alert("تعذر الاتصال بالسيرفر أثناء حفظ الغياب");
+        showToast("تعذر الاتصال بالسيرفر أثناء حفظ الغياب", "error");
       } finally {
         saveDailyAttendanceBtn.disabled = false;
       }
@@ -1290,9 +1336,10 @@ document.addEventListener("DOMContentLoaded", () => {
             });
             const patchData = await patchRes.json().catch(() => ({}));
             if (!patchRes.ok) {
-              alert(extractErrorMessage(patchData, "تعذر تحديث الدور"));
+              showToast(extractErrorMessage(patchData, "تعذر تحديث الدور"), "error");
               return;
             }
+            showToast("تم تحديث دور المستخدم بنجاح", "success");
             if (currentUser && currentUser.id === u.id && patchData.user) {
               saveAuthSession(authToken, patchData.user);
               applyRolePermissionsUI();
@@ -1300,7 +1347,7 @@ document.addEventListener("DOMContentLoaded", () => {
               loadOwnerUsers();
             }
           } catch (_) {
-            alert("تعذر الاتصال بالسيرفر");
+            showToast("تعذر الاتصال بالسيرفر", "error");
           }
         });
 
@@ -1381,6 +1428,7 @@ document.addEventListener("DOMContentLoaded", () => {
       closeModal(loginModal);
       applyRolePermissionsUI();
       syncWithBackend();
+      showToast("تم تسجيل الدخول بنجاح", "success");
     } catch (_) {
       loginErrorMsg.textContent = "تعذر الاتصال بالسيرفر";
     }
@@ -1411,6 +1459,7 @@ document.addEventListener("DOMContentLoaded", () => {
       closeModal(signupModal);
       applyRolePermissionsUI();
       syncWithBackend();
+      showToast("تم إنشاء الحساب بنجاح", "success");
     } catch (_) {
       signupErrorMsg.textContent = "تعذر الاتصال بالسيرفر";
     }
@@ -1425,6 +1474,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (_) {}
     saveAuthSession("", null);
     applyRolePermissionsUI();
+    showToast("تم تسجيل الخروج", "info");
   });
 
   if (ownerAddStudentForm) {
@@ -1449,13 +1499,14 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          alert(extractErrorMessage(data, "تعذر إضافة الطالب"));
+          showToast(extractErrorMessage(data, "تعذر إضافة الطالب"), "error");
           return;
         }
         ownerAddStudentForm.reset();
         loadOwnerDbStudents();
+        showToast("تمت إضافة الطالب بنجاح", "success");
       } catch (_) {
-        alert("تعذر الاتصال بالسيرفر");
+        showToast("تعذر الاتصال بالسيرفر", "error");
       }
     });
   }
@@ -1803,6 +1854,7 @@ document.addEventListener("DOMContentLoaded", () => {
         deleteQuestionBtn.addEventListener("click", async () => {
           if (!canDeleteForumItem()) return;
           const questionId = deleteQuestionBtn.dataset.questionId;
+          const backupQuestions = [...(forumData[activeSubject] || [])];
 
           forumData[activeSubject].splice(qIndex, 1);
           renderQuestions();
@@ -1817,12 +1869,16 @@ document.addEventListener("DOMContentLoaded", () => {
               if (res.ok && Array.isArray(data.questions)) {
                 forumData[activeSubject] = data.questions;
                 renderQuestions();
+                showToast("تم حذف السؤال", "info");
               } else if (!res.ok) {
-                alert(extractErrorMessage(data, "تعذر حذف السؤال"));
-                syncWithBackend();
+                forumData[activeSubject] = backupQuestions;
+                renderQuestions();
+                showToast(extractErrorMessage(data, "تعذر حذف السؤال"), "error");
               }
             } catch (_) {
-              syncWithBackend();
+              forumData[activeSubject] = backupQuestions;
+              renderQuestions();
+              showToast("تعذر الاتصال بالسيرفر", "error");
             }
           }
         });
@@ -1833,6 +1889,7 @@ document.addEventListener("DOMContentLoaded", () => {
           if (!canDeleteForumItem()) return;
           const rIndex = Number(delReplyBtn.dataset.rindex);
           const replyId = delReplyBtn.dataset.replyId;
+          const backupReplies = [...(forumData[activeSubject]?.[qIndex]?.replies || [])];
 
           if (Array.isArray(forumData[activeSubject]?.[qIndex]?.replies)) {
             forumData[activeSubject][qIndex].replies.splice(rIndex, 1);
@@ -1849,12 +1906,16 @@ document.addEventListener("DOMContentLoaded", () => {
               if (res.ok && Array.isArray(data.questions)) {
                 forumData[activeSubject] = data.questions;
                 renderQuestions();
+                showToast("تم حذف الرد", "info");
               } else if (!res.ok) {
-                alert(extractErrorMessage(data, "تعذر حذف الرد"));
-                syncWithBackend();
+                forumData[activeSubject][qIndex].replies = backupReplies;
+                renderQuestions();
+                showToast(extractErrorMessage(data, "تعذر حذف الرد"), "error");
               }
             } catch (_) {
-              syncWithBackend();
+              forumData[activeSubject][qIndex].replies = backupReplies;
+              renderQuestions();
+              showToast("تعذر الاتصال بالسيرفر", "error");
             }
           }
         });
@@ -1933,7 +1994,7 @@ document.addEventListener("DOMContentLoaded", () => {
               replyPendingImage = await compressImageFileToDataURL(file);
               updateReplyMediaPreviews();
             } catch (err) {
-              alert(err.message || "تعذر تحميل الصورة");
+              showToast(err.message || "تعذر تحميل الصورة", "error");
             } finally {
               replyImageInput.value = "";
             }
@@ -1948,7 +2009,7 @@ document.addEventListener("DOMContentLoaded", () => {
               replyPendingAudio = await readBlobAsDataURL(file);
               updateReplyMediaPreviews();
             } catch (err) {
-              alert(err.message || "تعذر تحميل الملف الصوتي");
+              showToast(err.message || "تعذر تحميل الملف الصوتي", "error");
             } finally {
               replyAudioFileInput.value = "";
             }
@@ -1967,7 +2028,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const audioToSend = replyPendingAudio;
 
           if (!text && !imageToSend && !audioToSend) {
-            alert("اكتب رداً أو أرفق صورة أو تسجيل صوتي.");
+            showToast("اكتب رداً أو أرفق صورة أو تسجيل صوتي.", "error");
             return;
           }
 
@@ -2008,8 +2069,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (res.ok && Array.isArray(data.questions)) {
               forumData[activeSubject] = data.questions;
               renderQuestions();
+              showToast("تم إضافة الرد بنجاح", "success");
             } else if (!res.ok) {
-              alert(extractErrorMessage(data, "تعذر حفظ الرد"));
+              showToast(extractErrorMessage(data, "تعذر حفظ الرد"), "error");
             }
           } catch (_) {}
         });
@@ -2044,7 +2106,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (!title) return;
     if (!body && !imageToSend && !audioToSend) {
-      alert("اكتب تفاصيل السؤال أو أرفق صورة أو تسجيل صوتي.");
+      showToast("اكتب تفاصيل السؤال أو أرفق صورة أو تسجيل صوتي.", "error");
       return;
     }
 
@@ -2085,8 +2147,9 @@ document.addEventListener("DOMContentLoaded", () => {
       if (res.ok && Array.isArray(data.questions)) {
         forumData[activeSubject] = data.questions;
         renderQuestions();
+        showToast("تم نشر السؤال بنجاح", "success");
       } else if (!res.ok) {
-        alert(extractErrorMessage(data, "تعذر حفظ السؤال"));
+        showToast(extractErrorMessage(data, "تعذر حفظ السؤال"), "error");
       }
     } catch (_) {}
   });
@@ -2113,9 +2176,15 @@ document.addEventListener("DOMContentLoaded", () => {
           const absentList = Array.isArray(data.periods_attendance[pKey]?.absent_students)
             ? data.periods_attendance[pKey].absent_students
             : [];
-          const absentSet = new Set(absentList.map((x) => Number(x.seat_number)));
+          const escapedList = Array.isArray(data.periods_attendance[pKey]?.escaped_students)
+            ? data.periods_attendance[pKey].escaped_students
+            : [];
+          const notPresentSet = new Set([
+            ...absentList.map((x) => Number(x.seat_number)),
+            ...escapedList.map((x) => Number(x.seat_number))
+          ]);
           studentsData.forEach((st) => {
-            nextGrid[pNum][st.id] = !absentSet.has(st.id);
+            nextGrid[pNum][st.id] = !notPresentSet.has(st.id);
           });
         });
         periodsAttendanceGrid = nextGrid;
