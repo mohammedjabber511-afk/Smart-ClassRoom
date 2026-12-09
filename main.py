@@ -31,7 +31,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.2.0")
+app = FastAPI(title="Smart Classroom API", version="3.3.0")
 
 ALLOWED_ORIGINS = [
     origin.strip()
@@ -70,7 +70,7 @@ DEFAULT_SUBJECT_NAMES = [
     "برمجة",
     "تربية دينية إسلامية",
     "تربية دينية مسيحية",
-    "تربية رياضية",
+    "أنشطة",
 ]
 
 DEFAULT_ROSTER_STUDENTS = [
@@ -922,7 +922,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.2.0",
+        "version": "3.3.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
