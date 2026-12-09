@@ -31,7 +31,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.4.0")
+app = FastAPI(title="Smart Classroom API", version="3.5.0")
 
 ALLOWED_ORIGINS = [
     origin.strip()
@@ -50,14 +50,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-LEGACY_JSON_PATH = Path(__file__).parent / "classroom_data.json"
-EXAMS_JSON_PATH = Path(__file__).parent / "exams_data.json"
+BASE_DIR = Path(__file__).parent
+LEGACY_JSON_PATH = BASE_DIR / "classroom_data.json"
+EXAMS_JSON_PATH = BASE_DIR / "exams_data.json"
+GRADES_JSON_PATH = BASE_DIR / "grades_data.json"
+LOGS_CONFIG_PATH = BASE_DIR / "logs_config.json"
+ACTIVITY_LOGS_PATH = BASE_DIR / "activity_logs.json"
 
 RoleType = Literal["owner", "admin", "teacher", "student"]
 
 MAX_MEDIA_DATA_LENGTH = 4_500_000
 
 PERIOD_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8]
+
+DEFAULT_TEACHER_VISIBLE_SUBTABS = {
+    "attendance": False,
+    "exams_store": True,
+    "activity": False,
+}
 
 DEFAULT_SUBJECT_NAMES = [
     "لغة عربية",
@@ -171,6 +181,19 @@ class ExamCreateRequest(BaseModel):
     questions: list[ExamQuestionInput] = Field(..., min_length=1, max_length=50)
 
 
+class GradeSubmitRequest(BaseModel):
+    exam_id: int
+    exam_title: str = Field(..., min_length=1, max_length=200)
+    subject: str = Field(..., min_length=1, max_length=100)
+    student_name: Optional[str] = Field(default=None, max_length=150)
+    score: int = Field(..., ge=0)
+    total: int = Field(..., ge=1)
+
+
+class LogsSubtabsUpdateRequest(BaseModel):
+    teacher_visible: dict[str, bool]
+
+
 class StudentCreate(BaseModel):
     seat_number: int = Field(..., ge=1)
     full_name: str = Field(..., min_length=2, max_length=150)
@@ -195,21 +218,84 @@ class DailyAttendanceBatchUpdate(BaseModel):
     records: list[DailyAttendanceItemUpdate] = Field(..., min_length=1)
 
 
-def _load_exams_list() -> list[dict]:
-    if not EXAMS_JSON_PATH.exists():
+def _load_json_list(path: Path) -> list[dict]:
+    if not path.exists():
         return []
     try:
-        data = json.loads(EXAMS_JSON_PATH.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, list) else []
     except Exception:
         return []
 
 
-def _save_exams_list(exams_list: list[dict]):
-    EXAMS_JSON_PATH.write_text(
-        json.dumps(exams_list, ensure_ascii=False, indent=2),
+def _save_json_list(path: Path, items: list[dict]):
+    path.write_text(
+        json.dumps(items, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+
+def _load_exams_list() -> list[dict]:
+    return _load_json_list(EXAMS_JSON_PATH)
+
+
+def _save_exams_list(exams_list: list[dict]):
+    _save_json_list(EXAMS_JSON_PATH, exams_list)
+
+
+def _load_grades_list() -> list[dict]:
+    return _load_json_list(GRADES_JSON_PATH)
+
+
+def _save_grades_list(grades_list: list[dict]):
+    _save_json_list(GRADES_JSON_PATH, grades_list)
+
+
+def _load_teacher_visible_subtabs() -> dict[str, bool]:
+    merged = dict(DEFAULT_TEACHER_VISIBLE_SUBTABS)
+    if not LOGS_CONFIG_PATH.exists():
+        return merged
+    try:
+        raw = json.loads(LOGS_CONFIG_PATH.read_text(encoding="utf-8"))
+        tv = raw.get("teacher_visible", raw) if isinstance(raw, dict) else {}
+        for key in DEFAULT_TEACHER_VISIBLE_SUBTABS:
+            if key in tv:
+                merged[key] = bool(tv[key])
+    except Exception:
+        pass
+    return merged
+
+
+def _save_teacher_visible_subtabs(teacher_visible: dict[str, bool]) -> dict[str, bool]:
+    clean = {
+        key: bool(teacher_visible.get(key, DEFAULT_TEACHER_VISIBLE_SUBTABS[key]))
+        for key in DEFAULT_TEACHER_VISIBLE_SUBTABS
+    }
+    LOGS_CONFIG_PATH.write_text(
+        json.dumps({"teacher_visible": clean}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return clean
+
+
+def _load_activity_logs() -> list[dict]:
+    return _load_json_list(ACTIVITY_LOGS_PATH)
+
+
+def _append_activity_log(actor: str, action: str, details: str):
+    logs = _load_activity_logs()
+    next_id = max([int(item.get("id", 0)) for item in logs], default=0) + 1
+    logs.insert(
+        0,
+        {
+            "id": next_id,
+            "actor": actor,
+            "action": action,
+            "details": details,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    _save_json_list(ACTIVITY_LOGS_PATH, logs[:300])
 
 
 def _validate_media_data(value: Optional[str], expected_prefix: str, label: str) -> Optional[str]:
@@ -725,7 +811,7 @@ def list_students_owner_only(
 def add_student_owner_only(
     payload: StudentCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("owner")),
+    current_user: User = Depends(require_roles("owner")),
 ):
     existing_seat = (
         db.query(StudentRecord).filter(StudentRecord.seat_number == payload.seat_number).first()
@@ -743,6 +829,11 @@ def add_student_owner_only(
     recalculate_room_attendance(db)
     db.commit()
     db.refresh(student)
+    _append_activity_log(
+        actor=current_user.full_name,
+        action="إضافة طالب",
+        details=f"تمت إضافة الطالب #{student.seat_number} ({student.full_name})",
+    )
     return {
         "ok": True,
         "student": {
@@ -897,6 +988,12 @@ def save_daily_attendance(
     db.commit()
     db.refresh(room)
 
+    _append_activity_log(
+        actor=current_user.full_name,
+        action="حفظ غياب يومي",
+        details=f"تم حفظ غياب يوم {target_date.isoformat()}",
+    )
+
     active_period = default_period or (sorted(touched_periods)[0] if touched_periods else 1)
     result = _build_daily_attendance_payload(db, target_date, active_period)
     result["days"] = _build_attendance_days_history(db)
@@ -928,7 +1025,7 @@ def update_user_role_owner_only(
     user_id: int,
     payload: RoleUpdateRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("owner")),
+    current_user: User = Depends(require_roles("owner")),
 ):
     target_user = db.query(User).filter(User.id == user_id).first()
     if not target_user:
@@ -942,6 +1039,11 @@ def update_user_role_owner_only(
 
     db.commit()
     db.refresh(target_user)
+    _append_activity_log(
+        actor=current_user.full_name,
+        action="تغيير رتبة مستخدم",
+        details=f"تم تعيين رتبة {target_user.role} للمستخدم {target_user.full_name}",
+    )
     return {
         "ok": True,
         "user": serialize_user(target_user),
@@ -953,7 +1055,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.4.0",
+        "version": "3.5.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
@@ -1052,20 +1154,106 @@ def create_exam(
     }
     exams_list.insert(0, new_exam)
     _save_exams_list(exams_list)
+    _append_activity_log(
+        actor=current_user.full_name,
+        action="نشر امتحان",
+        details=f"تم نشر امتحان «{new_exam['title']}» في مادة {new_exam['subject']}",
+    )
     return {"ok": True, "exam": new_exam, "exams": exams_list}
 
 
 @app.delete("/api/exams/{exam_id}")
 def delete_exam(
     exam_id: int,
-    _: User = Depends(require_roles("owner", "teacher")),
+    current_user: User = Depends(require_roles("owner", "teacher")),
 ):
     exams_list = _load_exams_list()
+    target = next((item for item in exams_list if int(item.get("id", -1)) == exam_id), None)
     filtered = [item for item in exams_list if int(item.get("id", -1)) != exam_id]
     if len(filtered) == len(exams_list):
         raise HTTPException(status_code=404, detail="الامتحان غير موجود")
     _save_exams_list(filtered)
+    _append_activity_log(
+        actor=current_user.full_name,
+        action="حذف امتحان",
+        details=f"تم حذف الامتحان «{(target or {}).get('title', exam_id)}»",
+    )
     return {"ok": True, "exams": filtered}
+
+
+@app.post("/api/grades", status_code=status.HTTP_201_CREATED)
+def submit_grade(
+    payload: GradeSubmitRequest,
+    current_user: Optional[User] = Depends(get_optional_user),
+):
+    clean_student = (
+        current_user.full_name
+        if current_user
+        else ((payload.student_name or "").strip() or "طالب")
+    )
+    safe_score = min(payload.score, payload.total)
+    grades_list = _load_grades_list()
+    next_id = max([int(item.get("id", 0)) for item in grades_list], default=0) + 1
+
+    record = {
+        "id": next_id,
+        "exam_id": payload.exam_id,
+        "exam_title": payload.exam_title.strip(),
+        "subject": payload.subject.strip(),
+        "student_name": clean_student,
+        "score": safe_score,
+        "total": payload.total,
+        "submitted_at": datetime.now(timezone.utc).isoformat(),
+    }
+    grades_list.insert(0, record)
+    _save_grades_list(grades_list)
+    _append_activity_log(
+        actor=clean_student,
+        action="تسليم اختبار",
+        details=f"حصل على {safe_score}/{payload.total} في امتحان «{record['exam_title']}» ({record['subject']})",
+    )
+    return {"ok": True, "grade": record, "grades": grades_list}
+
+
+@app.get("/api/logs")
+def get_logs_overview(
+    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
+):
+    teacher_visible = _load_teacher_visible_subtabs()
+    if current_user.role == "teacher":
+        if not any(teacher_visible.values()):
+            raise HTTPException(status_code=403, detail="غير مصرح لك بعرض سجلات Logs حالياً")
+        show_store = bool(teacher_visible.get("exams_store"))
+        show_activity = bool(teacher_visible.get("activity"))
+        return {
+            "ok": True,
+            "teacher_visible": teacher_visible,
+            "grades": _load_grades_list() if show_store else [],
+            "exams": _load_exams_list() if show_store else [],
+            "logs": _load_activity_logs() if show_activity else [],
+        }
+
+    return {
+        "ok": True,
+        "teacher_visible": teacher_visible,
+        "grades": _load_grades_list(),
+        "exams": _load_exams_list(),
+        "logs": _load_activity_logs(),
+    }
+
+
+@app.put("/api/logs/subtabs")
+def update_logs_subtabs_visibility(
+    payload: LogsSubtabsUpdateRequest,
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    saved = _save_teacher_visible_subtabs(payload.teacher_visible)
+    _append_activity_log(
+        actor=current_user.full_name,
+        action="تحديث صلاحيات Logs",
+        details=f"حالة الظهور للمدرسين: {saved}",
+    )
+    return {"ok": True, "teacher_visible": saved}
 
 
 @app.post("/api/room")
