@@ -1,5 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const API_BASE_URL = "https://smart-classroom-production-84acd261.up.railway.app";
+  const API_BASE_URL = "[https://smart-classroom-production-84acd261.up.railway.app](https://smart-classroom-production-84acd261.up.railway.app)";
   const TOKEN_STORAGE_KEY = "smart_classroom_auth_token";
   const USER_STORAGE_KEY = "smart_classroom_auth_user";
   const ACTIVE_PAGE_STORAGE_KEY = "smart_classroom_active_page";
@@ -19,6 +19,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const LOG_SUBTABS = [
     { key: "attendance", label: "الغياب اليومي" },
     { key: "exams_store", label: "مخزن الامتحانات والدرجات" },
+    { key: "students_roles", label: "بيانات الطلاب والأدوار" },
     { key: "activity", label: "سجل النشاطات" }
   ];
 
@@ -63,6 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const logsTeacherVisibilityControls = document.getElementById("logsTeacherVisibilityControls");
   const storedExamsArchiveList = document.getElementById("storedExamsArchiveList");
   const storedGradesTableBody = document.getElementById("storedGradesTableBody");
+  const studentsRolesOwnerOnlyNote = document.getElementById("studentsRolesOwnerOnlyNote");
   const activityLogsList = document.getElementById("activityLogsList");
 
   function showToast(message, type = "info") {
@@ -338,6 +340,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let teacherVisibleSubtabs = {
     attendance: false,
     exams_store: true,
+    students_roles: false,
     activity: false
   };
 
@@ -950,6 +953,12 @@ document.addEventListener("DOMContentLoaded", () => {
       renderAttendanceDaysDivs();
     } else if (subtabKey === "exams_store") {
       renderStoredExamsAndGrades();
+    } else if (subtabKey === "students_roles") {
+      renderStudentsRolesPanelVisibility();
+      if (isOwner()) {
+        loadOwnerDbStudents();
+        loadOwnerUsers();
+      }
     } else if (subtabKey === "activity") {
       renderActivityLogsList();
     }
@@ -973,6 +982,16 @@ document.addEventListener("DOMContentLoaded", () => {
       switchLogSubtab(allowedKeys[0]);
     } else if (allowedKeys.includes(activeLogSubtab)) {
       switchLogSubtab(activeLogSubtab);
+    }
+  }
+
+  function renderStudentsRolesPanelVisibility() {
+    const ownerFlag = isOwner();
+    if (ownerStudentsBox) {
+      ownerStudentsBox.classList.toggle("hidden", !ownerFlag);
+    }
+    if (studentsRolesOwnerOnlyNote) {
+      studentsRolesOwnerOnlyNote.classList.toggle("hidden", ownerFlag);
     }
   }
 
@@ -1544,14 +1563,12 @@ document.addEventListener("DOMContentLoaded", () => {
       activatePage("schedule-page", true);
     }
 
+    renderStudentsRolesPanelVisibility();
+
     if (hasLogsAccess) {
       renderLogsTeacherVisibilityControls();
       applyLogsSubtabsVisibility();
       loadLogsDataFromBackend();
-    }
-
-    if (ownerStudentsBox) {
-      ownerStudentsBox.classList.toggle("hidden", !isOwner());
     }
 
     if (isOwner()) {
@@ -2178,6 +2195,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (targetId === "logs-page" && canAccessLogsTab()) {
+      renderStudentsRolesPanelVisibility();
       renderLogsTeacherVisibilityControls();
       applyLogsSubtabsVisibility();
       loadLogsDataFromBackend();
