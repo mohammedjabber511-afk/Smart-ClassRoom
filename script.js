@@ -91,13 +91,23 @@ document.addEventListener("DOMContentLoaded", () => {
     return Boolean(authToken && currentUser);
   }
 
+  function raiseAuthModalsAboveGate() {
+    [loginModal, signupModal].forEach((m) => {
+      if (!m) return;
+      m.style.zIndex = "10000";
+      m.style.position = "fixed";
+    });
+  }
+
   function promptLoginRequired(customMsg = "يجب تسجيل الدخول أو إنشاء حساب أولاً لاستخدام المنصة.") {
     showToast(customMsg, "error");
     if (loginErrorMsg) {
       loginErrorMsg.textContent = customMsg;
     }
     if (loginModal) {
+      raiseAuthModalsAboveGate();
       loginModal.classList.remove("hidden");
+      loginModal.style.display = "flex";
     }
   }
 
@@ -145,14 +155,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (gateLoginBtn) {
       gateLoginBtn.addEventListener("click", () => {
         if (loginErrorMsg) loginErrorMsg.textContent = "";
-        if (loginModal) loginModal.classList.remove("hidden");
+        openModal(loginModal);
       });
     }
 
     if (gateSignupBtn) {
       gateSignupBtn.addEventListener("click", () => {
         if (signupErrorMsg) signupErrorMsg.textContent = "";
-        if (signupModal) signupModal.classList.remove("hidden");
+        openModal(signupModal);
       });
     }
 
@@ -173,6 +183,8 @@ document.addEventListener("DOMContentLoaded", () => {
       gateEl.style.display = "none";
       document.body.classList.remove("auth-locked");
       document.body.style.overflow = "";
+      closeModal(loginModal);
+      closeModal(signupModal);
     }
   }
 
@@ -190,7 +202,13 @@ document.addEventListener("DOMContentLoaded", () => {
         target.id === "openSignupBtn" ||
         target.id === "gateOpenLoginBtn" ||
         target.id === "gateOpenSignupBtn" ||
-        Boolean(target.closest && (target.closest("#openLoginBtn") || target.closest("#openSignupBtn") || target.closest("#gateOpenLoginBtn") || target.closest("#gateOpenSignupBtn")));
+        Boolean(
+          target.closest &&
+            (target.closest("#openLoginBtn") ||
+              target.closest("#openSignupBtn") ||
+              target.closest("#gateOpenLoginBtn") ||
+              target.closest("#gateOpenSignupBtn"))
+        );
 
       if (insideLoginModal || insideSignupModal || isGateTrigger) {
         return;
@@ -1883,11 +1901,19 @@ document.addEventListener("DOMContentLoaded", () => {
       promptLoginRequired();
       return;
     }
+    if (modalEl === loginModal || modalEl === signupModal) {
+      raiseAuthModalsAboveGate();
+      modalEl.style.display = "flex";
+    }
     modalEl.classList.remove("hidden");
   }
 
   function closeModal(modalEl) {
-    if (modalEl) modalEl.classList.add("hidden");
+    if (!modalEl) return;
+    modalEl.classList.add("hidden");
+    if (modalEl === loginModal || modalEl === signupModal) {
+      modalEl.style.display = "none";
+    }
   }
 
   openLoginBtn.addEventListener("click", () => {
