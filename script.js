@@ -163,6 +163,13 @@ document.addEventListener("DOMContentLoaded", () => {
       slots: [
         "الخميس — الحصة 4"
       ]
+    },
+    activities: {
+      subject: "أنشطة",
+      teacher: "مشرف الأنشطة",
+      slots: [
+        "الأحد — الحصة 8"
+      ]
     }
   };
 
@@ -265,7 +272,7 @@ document.addEventListener("DOMContentLoaded", () => {
     { subject: "برمجة", lesson: "الدوائر المنطقية" },
     { subject: "تربية دينية إسلامية", lesson: "الرسول صلى الله عليه وسلم زوجا" },
     { subject: "تربية دينية مسيحية", lesson: "المحبة المسيحية وقبول الآخر" },
-    { subject: "تربية رياضية", lesson: "اللياقة البدنية والألعاب الجماعية" }
+    { subject: "أنشطة", lesson: "الأنشطة المدرسية والطلابية" }
   ];
 
   const curriculumGrid = document.getElementById("curriculumGrid");
