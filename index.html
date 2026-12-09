@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
   <link rel="icon" href="b9d8ece7-be91-4247-980e-158a054ed7a8.jpg" />
 </head>
 <body>
@@ -283,30 +283,6 @@
       </div>
 
       <div id="studentsGrid" class="students-grid"></div>
-
-      <div id="ownerStudentsBox" class="control-card sub-section hidden">
-        <div class="section-header">
-          <div>
-            <h2>قاعدة بيانات الطلاب (خاصة بالـ Owner فقط)</h2>
-            <p class="muted">إضافة طلاب وعرض سجلات قاعدة البيانات.</p>
-          </div>
-        </div>
-
-        <form id="ownerAddStudentForm" class="reply-form" style="margin-bottom: 14px;">
-          <input id="ownerSeatInput" class="input-field" type="number" min="1" placeholder="رقم الكشف" required />
-          <input id="ownerStudentNameInput" class="input-field" type="text" placeholder="اسم الطالب" required />
-          <input id="ownerStudentEmailInput" class="input-field" type="email" placeholder="البريد الإلكتروني (اختياري)" />
-          <button class="btn btn-primary" type="submit">إضافة لقاعدة الطلاب</button>
-        </form>
-
-        <ul id="ownerDbStudentsList" class="slots-list"></ul>
-
-        <div class="sub-section">
-          <h3>إدارة أدوار المستخدمين</h3>
-          <p class="muted" style="margin-bottom: 10px;">تحديد دور كل حساب (student / teacher / admin / owner).</p>
-          <ul id="ownerUsersRoleList" class="slots-list"></ul>
-        </div>
-      </div>
     </section>
 
     <section id="progress-page" class="page">
@@ -470,6 +446,7 @@
         <div id="logsSubtabsBar" class="subject-tabs" role="tablist" aria-label="التبويبات الفرعية لـ Logs">
           <button class="subject-tab active" data-log-subtab="attendance" type="button">الغياب اليومي</button>
           <button class="subject-tab" data-log-subtab="exams_store" type="button">مخزن الامتحانات والدرجات</button>
+          <button class="subject-tab" data-log-subtab="students_roles" type="button">بيانات الطلاب والأدوار</button>
           <button class="subject-tab" data-log-subtab="activity" type="button">سجل النشاطات</button>
         </div>
 
@@ -564,6 +541,36 @@
           </div>
         </div>
 
+        <div id="log-subpanel-students_roles" class="log-subpanel hidden">
+          <div id="ownerStudentsBox" class="control-card hidden">
+            <div class="section-header">
+              <div>
+                <h2>قاعدة بيانات الطلاب وإدارة أدوار المستخدمين</h2>
+                <p class="muted">إضافة طلاب وعرض سجلات قاعدة البيانات وتحديد أدوار المستخدمين.</p>
+              </div>
+            </div>
+
+            <form id="ownerAddStudentForm" class="reply-form" style="margin-bottom: 14px;">
+              <input id="ownerSeatInput" class="input-field" type="number" min="1" placeholder="رقم الكشف" required />
+              <input id="ownerStudentNameInput" class="input-field" type="text" placeholder="اسم الطالب" required />
+              <input id="ownerStudentEmailInput" class="input-field" type="email" placeholder="البريد الإلكتروني (اختياري)" />
+              <button class="btn btn-primary" type="submit">إضافة لقاعدة الطلاب</button>
+            </form>
+
+            <ul id="ownerDbStudentsList" class="slots-list"></ul>
+
+            <div class="sub-section">
+              <h3>إدارة أدوار المستخدمين</h3>
+              <p class="muted" style="margin-bottom: 10px;">تحديد دور كل حساب (student / teacher / admin / owner).</p>
+              <ul id="ownerUsersRoleList" class="slots-list"></ul>
+            </div>
+          </div>
+
+          <div id="studentsRolesOwnerOnlyNote" class="control-card hidden">
+            <p class="muted">إدارة بيانات الطلاب وأدوار المستخدمين متاحة لحساب Owner فقط.</p>
+          </div>
+        </div>
+
         <div id="log-subpanel-activity" class="log-subpanel hidden">
           <div class="question-card">
             <h3 style="margin-bottom: 10px;">سجل النشاطات</h3>
@@ -637,6 +644,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=14"></script>
+  <script src="script.js?v=15"></script>
 </body>
 </html>
