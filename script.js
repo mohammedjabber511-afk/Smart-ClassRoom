@@ -78,126 +78,110 @@ document.addEventListener("DOMContentLoaded", () => {
     }, 3500);
   }
 
-  const teacherSchedules = {
+  const teacherSubjectsMap = {
     arabic: {
       subject: "لغة عربية",
       teacher: "ايمان عزوز",
-      slots: [
-        "الأحد — الحصة 7",
-        "الثلاثاء — الحصة 2",
-        "الثلاثاء — الحصة 4",
-        "الأربعاء — الحصة 1",
-        "الخميس — الحصة 3"
-      ]
+      matchKeywords: ["لغة عربية"]
     },
     english: {
       subject: "لغة إنجليزية",
       teacher: "محمد عبد الدايم",
-      slots: [
-        "الأحد — الحصة 5",
-        "الأحد — الحصة 8",
-        "الاثنين — الحصة 3",
-        "الخميس — الحصة 5"
-      ]
+      matchKeywords: ["لغة انجليزية", "لغة إنجليزية"]
     },
     science: {
       subject: "علوم متكاملة",
       teacher: "بدر شعبان",
-      slots: [
-        "الاثنين — الحصة 1",
-        "الثلاثاء — الحصة 1",
-        "الثلاثاء — الحصة 6",
-        "الأربعاء — الحصة 2",
-        "الخميس — الحصة 7"
-      ]
+      matchKeywords: ["علوم متكاملة"]
     },
     philosophy: {
       subject: "فلسفة ومنطق",
       teacher: "صفاء صابر",
-      slots: [
-        "الأحد — الحصة 4",
-        "الأربعاء — الحصة 7",
-        "الخميس — الحصة 1",
-        "الخميس — الحصة 2"
-      ]
+      matchKeywords: ["فلسفة"]
     },
     french: {
       subject: "لغة فرنسية",
       teacher: "ريهام طارق",
-      slots: [
-        "الأحد — الحصة 3 (لغة ثانية)",
-        "الأربعاء — الحصة 6 (لغة ثانية)"
-      ]
+      matchKeywords: ["لغة ثانية", "لغة فرنسية"]
     },
     german: {
       subject: "لغة ألمانية",
       teacher: "نعمة حامد",
-      slots: [
-        "الأحد — الحصة 3 (لغة ثانية)",
-        "الأربعاء — الحصة 6 (لغة ثانية)"
-      ]
+      matchKeywords: ["لغة ثانية", "لغة ألمانية"]
     },
     math: {
       subject: "رياضيات",
       teacher: "محمد منصور",
-      slots: [
-        "الأحد — الحصة 6",
-        "الثلاثاء — الحصة 3",
-        "الأربعاء — الحصة 3",
-        "الخميس — الحصة 6"
-      ]
+      matchKeywords: ["رياضيات"],
+      excludeKeywords: ["تربية رياضيات", "تربية رياضية"]
     },
     history: {
       subject: "تاريخ",
       teacher: "احمد عبد الباقي",
-      slots: [
-        "الأحد — الحصة 2",
-        "الاثنين — الحصة 6",
-        "الثلاثاء — الحصة 7",
-        "الأربعاء — الحصة 4"
-      ]
+      matchKeywords: ["تاريخ"]
     },
     programming: {
       subject: "برمجة",
       teacher: "غادة أحمد",
-      slots: [
-        "الأحد — الحصة 1",
-        "الاثنين — الحصة 2",
-        "الاثنين — الحصة 7",
-        "الأربعاء — الحصة 5"
-      ]
+      matchKeywords: ["برمجة"]
     },
     islamic: {
       subject: "تربية دينية إسلامية",
       teacher: "منى",
-      slots: [
-        "الاثنين — الحصة 4",
-        "الاثنين — الحصة 5"
-      ]
+      matchKeywords: ["تربية دينية"]
     },
     christian: {
       subject: "تربية دينية مسيحية",
       teacher: "غنية نمر",
-      slots: [
-        "الاثنين — الحصة 4",
-        "الاثنين — الحصة 5"
-      ]
+      matchKeywords: ["تربية دينية"]
     },
     pe: {
       subject: "تربية رياضية",
       teacher: "مبروك محمد",
-      slots: [
-        "الخميس — الحصة 4"
-      ]
+      matchKeywords: ["تربية رياضيات", "تربية رياضية"]
     },
     activities: {
       subject: "أنشطة",
       teacher: "مشرف الأنشطة",
-      slots: [
-        "الأحد — الحصة 8"
-      ]
+      matchKeywords: ["أنشطة"]
     }
   };
+
+  function getTeacherSlotsFromScheduleTable(teacherKey) {
+    const info = teacherSubjectsMap[teacherKey];
+    if (!info) return [];
+
+    const rows = document.querySelectorAll(".schedule-table tbody tr");
+    const slots = [];
+
+    rows.forEach((row) => {
+      const cells = row.querySelectorAll("td");
+      if (!cells.length) return;
+
+      const dayName = (row.dataset.day || cells[0].textContent || "").trim();
+
+      for (let periodIdx = 1; periodIdx < cells.length; periodIdx += 1) {
+        const cellText = cells[periodIdx].textContent.trim();
+        if (!cellText) continue;
+
+        const isExcluded = (info.excludeKeywords || []).some((kw) =>
+          cellText.includes(kw)
+        );
+        if (isExcluded) continue;
+
+        const isMatched = (info.matchKeywords || []).some((kw) =>
+          cellText.includes(kw)
+        );
+
+        if (isMatched) {
+          const extraNote = cellText === "لغة ثانية" ? " (لغة ثانية)" : "";
+          slots.push(`${dayName} — الحصة ${periodIdx}${extraNote}`);
+        }
+      }
+    });
+
+    return slots;
+  }
 
   const teacherModal = document.getElementById("teacherModal");
   const closeTeacherModal = document.getElementById("closeTeacherModal");
@@ -2234,18 +2218,27 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   function openTeacherModal(teacherKey) {
-    const info = teacherSchedules[teacherKey];
+    const info = teacherSubjectsMap[teacherKey];
     if (!info) return;
+
+    const dynamicSlots = getTeacherSlotsFromScheduleTable(teacherKey);
 
     teacherModalTitle.textContent = `مواعيد الأستاذ/ة ${info.teacher}`;
     teacherModalSubject.textContent = `المادة: ${info.subject}`;
     teacherSlotsList.innerHTML = "";
 
-    info.slots.forEach((slot) => {
+    if (dynamicSlots.length === 0) {
       const li = document.createElement("li");
-      li.textContent = slot;
+      li.className = "muted";
+      li.textContent = "لا توجد حصص مسجلة حالياً في الجدول.";
       teacherSlotsList.appendChild(li);
-    });
+    } else {
+      dynamicSlots.forEach((slot) => {
+        const li = document.createElement("li");
+        li.textContent = slot;
+        teacherSlotsList.appendChild(li);
+      });
+    }
 
     openModal(teacherModal);
   }
