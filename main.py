@@ -31,11 +31,20 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.1.0")
+app = FastAPI(title="Smart Classroom API", version="3.2.0")
+
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "ALLOWED_ORIGINS",
+        "https://mohammedjabber511-afk.github.io,http://localhost:5500,http://127.0.0.1:5500",
+    ).split(",")
+    if origin.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -61,6 +70,7 @@ DEFAULT_SUBJECT_NAMES = [
     "برمجة",
     "تربية دينية إسلامية",
     "تربية دينية مسيحية",
+    "تربية رياضية",
 ]
 
 DEFAULT_ROSTER_STUDENTS = [
@@ -397,29 +407,55 @@ def _parse_attendance_date(raw_date: Optional[str]) -> date:
         raise HTTPException(status_code=400, detail="صيغة التاريخ غير صحيحة (استخدم YYYY-MM-DD)")
 
 
+def _compute_student_period_statuses(
+    seat_number: int, grid_map: dict[int, dict[int, bool]]
+) -> dict[int, str]:
+    statuses: dict[int, str] = {}
+    was_present_before = False
+    for p_num in PERIOD_NUMBERS:
+        is_present = grid_map[p_num].get(seat_number, True)
+        if is_present:
+            statuses[p_num] = "present"
+            was_present_before = True
+        else:
+            statuses[p_num] = "escaped" if was_present_before else "absent"
+    return statuses
+
+
 def _build_periods_map_for_date(db: Session, students: list[StudentRecord], target_date: date) -> dict[str, dict]:
     daily_rows = (
         db.query(DailyAttendance)
         .filter(DailyAttendance.attendance_date == target_date)
         .all()
     )
-    # period -> seat_number -> is_present
     grid_map: dict[int, dict[int, bool]] = {p: {} for p in PERIOD_NUMBERS}
     for row in daily_rows:
         p_num = int(row.period_number or 1)
         if p_num in grid_map:
             grid_map[p_num][row.seat_number] = bool(row.is_present)
 
+    statuses_by_seat: dict[int, dict[int, str]] = {
+        st.seat_number: _compute_student_period_statuses(st.seat_number, grid_map)
+        for st in students
+    }
+
     periods_payload: dict[str, dict] = {}
     for p_num in PERIOD_NUMBERS:
-        p_seats = grid_map[p_num]
         absent_students = []
+        escaped_students = []
         present_count = 0
 
         for st in students:
-            is_present = p_seats.get(st.seat_number, True)
-            if is_present:
+            status_val = statuses_by_seat[st.seat_number][p_num]
+            if status_val == "present":
                 present_count += 1
+            elif status_val == "escaped":
+                escaped_students.append(
+                    {
+                        "seat_number": st.seat_number,
+                        "full_name": st.full_name,
+                    }
+                )
             else:
                 absent_students.append(
                     {
@@ -433,8 +469,11 @@ def _build_periods_map_for_date(db: Session, students: list[StudentRecord], targ
             "total_students": len(students),
             "present_count": present_count,
             "absent_count": len(absent_students),
+            "escaped_count": len(escaped_students),
             "absent_names": [s["full_name"] for s in absent_students],
+            "escaped_names": [s["full_name"] for s in escaped_students],
             "absent_students": absent_students,
+            "escaped_students": escaped_students,
         }
 
     return periods_payload
@@ -479,8 +518,11 @@ def _build_daily_attendance_payload(db: Session, target_date: date, period_numbe
         "total_students": len(items),
         "present_count": selected_period["present_count"],
         "absent_count": selected_period["absent_count"],
+        "escaped_count": selected_period["escaped_count"],
         "absent_names": selected_period["absent_names"],
+        "escaped_names": selected_period["escaped_names"],
         "absent_students": selected_period["absent_students"],
+        "escaped_students": selected_period["escaped_students"],
         "periods": periods_map,
         "records": items,
     }
@@ -506,6 +548,7 @@ def _build_attendance_days_history(db: Session) -> list[dict]:
     for day_key in distinct_dates:
         periods_map = _build_periods_map_for_date(db, students, day_key)
         absent_by_seat: dict[int, dict] = {}
+        escaped_by_seat: dict[int, dict] = {}
 
         for p_num in PERIOD_NUMBERS:
             p_info = periods_map[str(p_num)]
@@ -520,8 +563,21 @@ def _build_attendance_days_history(db: Session) -> list[dict]:
                 else:
                     absent_by_seat[seat]["periods"].append(p_num)
 
+            for esc_st in p_info["escaped_students"]:
+                seat = esc_st["seat_number"]
+                if seat not in escaped_by_seat:
+                    escaped_by_seat[seat] = {
+                        "seat_number": seat,
+                        "full_name": esc_st["full_name"],
+                        "periods": [p_num],
+                    }
+                else:
+                    escaped_by_seat[seat]["periods"].append(p_num)
+
         absent_students = sorted(absent_by_seat.values(), key=lambda x: x["seat_number"])
-        present_count = max(0, len(students) - len(absent_students))
+        escaped_students = sorted(escaped_by_seat.values(), key=lambda x: x["seat_number"])
+        all_non_present_seats = set(absent_by_seat.keys()) | set(escaped_by_seat.keys())
+        present_count = max(0, len(students) - len(all_non_present_seats))
 
         days_list.append(
             {
@@ -529,8 +585,11 @@ def _build_attendance_days_history(db: Session) -> list[dict]:
                 "total_students": len(students),
                 "present_count": present_count,
                 "absent_count": len(absent_students),
+                "escaped_count": len(escaped_students),
                 "absent_names": [s["full_name"] for s in absent_students],
+                "escaped_names": [s["full_name"] for s in escaped_students],
                 "absent_students": absent_students,
+                "escaped_students": escaped_students,
                 "periods": periods_map,
             }
         )
@@ -863,7 +922,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.1.0",
+        "version": "3.2.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
