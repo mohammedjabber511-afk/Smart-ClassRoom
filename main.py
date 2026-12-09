@@ -31,7 +31,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.3.0")
+app = FastAPI(title="Smart Classroom API", version="3.4.0")
 
 ALLOWED_ORIGINS = [
     origin.strip()
@@ -51,6 +51,7 @@ app.add_middleware(
 )
 
 LEGACY_JSON_PATH = Path(__file__).parent / "classroom_data.json"
+EXAMS_JSON_PATH = Path(__file__).parent / "exams_data.json"
 
 RoleType = Literal["owner", "admin", "teacher", "student"]
 
@@ -157,6 +158,19 @@ class ReplyCreate(BaseModel):
     audio_data: Optional[str] = None
 
 
+class ExamQuestionInput(BaseModel):
+    question_text: str = Field(..., min_length=1, max_length=1000)
+    options: list[str] = Field(..., min_length=2, max_length=6)
+    correct_index: int = Field(default=0, ge=0)
+
+
+class ExamCreateRequest(BaseModel):
+    subject: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=200)
+    description: Optional[str] = ""
+    questions: list[ExamQuestionInput] = Field(..., min_length=1, max_length=50)
+
+
 class StudentCreate(BaseModel):
     seat_number: int = Field(..., ge=1)
     full_name: str = Field(..., min_length=2, max_length=150)
@@ -179,6 +193,23 @@ class DailyAttendanceBatchUpdate(BaseModel):
     attendance_date: date
     period_number: Optional[int] = Field(default=None, ge=1, le=8)
     records: list[DailyAttendanceItemUpdate] = Field(..., min_length=1)
+
+
+def _load_exams_list() -> list[dict]:
+    if not EXAMS_JSON_PATH.exists():
+        return []
+    try:
+        data = json.loads(EXAMS_JSON_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_exams_list(exams_list: list[dict]):
+    EXAMS_JSON_PATH.write_text(
+        json.dumps(exams_list, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
 
 def _validate_media_data(value: Optional[str], expected_prefix: str, label: str) -> Optional[str]:
@@ -922,7 +953,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.3.0",
+        "version": "3.4.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
@@ -979,7 +1010,62 @@ def get_state(
         "periods_attendance": _build_periods_map_for_date(db, roster_students, parsed_date),
         "attendance_days": _build_attendance_days_history(db),
         "forum": forum_dict,
+        "exams": _load_exams_list(),
     }
+
+
+@app.get("/api/exams")
+def get_exams():
+    return {"ok": True, "exams": _load_exams_list()}
+
+
+@app.post("/api/exams", status_code=status.HTTP_201_CREATED)
+def create_exam(
+    payload: ExamCreateRequest,
+    current_user: User = Depends(require_roles("owner", "teacher")),
+):
+    clean_questions = []
+    for q in payload.questions:
+        clean_opts = [opt.strip() for opt in q.options if opt and opt.strip()]
+        if len(clean_opts) < 2:
+            raise HTTPException(status_code=400, detail="كل سؤال يجب أن يحتوي على اختيارين على الأقل")
+        safe_idx = q.correct_index if 0 <= q.correct_index < len(clean_opts) else 0
+        clean_questions.append(
+            {
+                "question_text": q.question_text.strip(),
+                "options": clean_opts,
+                "correct_index": safe_idx,
+            }
+        )
+
+    exams_list = _load_exams_list()
+    next_id = max([int(item.get("id", 0)) for item in exams_list], default=0) + 1
+    new_exam = {
+        "id": next_id,
+        "subject": payload.subject.strip(),
+        "title": payload.title.strip(),
+        "description": (payload.description or "").strip(),
+        "created_by": current_user.full_name,
+        "created_by_role": current_user.role,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "questions": clean_questions,
+    }
+    exams_list.insert(0, new_exam)
+    _save_exams_list(exams_list)
+    return {"ok": True, "exam": new_exam, "exams": exams_list}
+
+
+@app.delete("/api/exams/{exam_id}")
+def delete_exam(
+    exam_id: int,
+    _: User = Depends(require_roles("owner", "teacher")),
+):
+    exams_list = _load_exams_list()
+    filtered = [item for item in exams_list if int(item.get("id", -1)) != exam_id]
+    if len(filtered) == len(exams_list):
+        raise HTTPException(status_code=404, detail="الامتحان غير موجود")
+    _save_exams_list(filtered)
+    return {"ok": True, "exams": filtered}
 
 
 @app.post("/api/room")
