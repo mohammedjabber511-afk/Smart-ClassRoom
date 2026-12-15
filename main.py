@@ -1,11 +1,14 @@
 import json
 import os
+import time
+from collections import defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -31,13 +34,13 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.6.0")
+app = FastAPI(title="Smart Classroom API", version="3.7.0")
 
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "ALLOWED_ORIGINS",
-        "[https://mohammedjabber511-afk.github.io](https://mohammedjabber511-afk.github.io),http://localhost:5500,[http://127.0.0.1:5500](http://127.0.0.1:5500)",
+        "https://mohammedjabber511-afk.github.io,http://localhost:5500,http://127.0.0.1:5500",
     ).split(",")
     if origin.strip()
 ]
@@ -49,6 +52,57 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# --- Cybersecurity: Rate Limiting & Security Headers ---
+rate_limit_store: dict[str, list[float]] = defaultdict(list)
+HARDWARE_SECRET_KEY = os.getenv("HARDWARE_SECRET_KEY", "SMART_CLASS_ESP32_SECRET_2026")
+
+
+def check_rate_limit(bucket_key: str, limit: int = 60, window_seconds: int = 60) -> bool:
+    now = time.time()
+    timestamps = [t for t in rate_limit_store[bucket_key] if now - t < window_seconds]
+    if len(timestamps) >= limit:
+        rate_limit_store[bucket_key] = timestamps
+        return False
+    timestamps.append(now)
+    rate_limit_store[bucket_key] = timestamps
+    return True
+
+
+def get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    if request.method != "OPTIONS":
+        client_ip = get_client_ip(request)
+        path = request.url.path
+
+        if path in {"/api/auth/login", "/api/auth/register"}:
+            if not check_rate_limit(f"auth:{client_ip}", limit=8, window_seconds=60):
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "محاولات كثيرة جداً. يرجى الانتظار دقيقة ثم المحاولة مرة أخرى."},
+                )
+        else:
+            if not check_rate_limit(f"api:{client_ip}", limit=120, window_seconds=60):
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "تم تجاوز الحد المسموح من الطلبات."},
+                )
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), camera=()"
+    return response
+
 
 BASE_DIR = Path(__file__).parent
 LEGACY_JSON_PATH = BASE_DIR / "classroom_data.json"
@@ -117,7 +171,7 @@ DEFAULT_ROSTER_STUDENTS = [
     (29, "مينا ملاك عادل فخري اسكروس"),
     (30, "ياسين احمد خلف ابو الفضل"),
     (31, "ياسين عماد عبد عبد الفتاح"),
-    (32, "يحي محمود محمد كامل"),
+    (32, "يحيى محمود محمد كامل 👑"),
     (33, "يوسف صبري دسوقي حسن"),
     (34, "يوسف محسن شعبان محمد"),
 ]
@@ -128,7 +182,7 @@ BOOTSTRAP_OWNER_PASSWORD = os.getenv("BOOTSTRAP_OWNER_PASSWORD", "TempOwner#2026
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class RegisterRequest(BaseModel):
@@ -139,32 +193,32 @@ class RegisterRequest(BaseModel):
 
 class RoleUpdateRequest(BaseModel):
     role: RoleType
-    subject: Optional[str] = None
+    subject: Optional[str] = Field(default=None, max_length=100)
 
 
 class RoomUpdate(BaseModel):
-    temperature: Optional[int] = None
-    brightness: Optional[int] = None
-    attendance_count: Optional[int] = None
+    temperature: Optional[int] = Field(default=None, ge=-20, le=80)
+    brightness: Optional[int] = Field(default=None, ge=0, le=10000)
+    attendance_count: Optional[int] = Field(default=None, ge=0, le=100)
     fan_mode: Optional[str] = None
     light_mode: Optional[str] = None
 
 
 class QuestionCreate(BaseModel):
-    subject: str
-    author: Optional[str] = None
-    title: str = Field(..., min_length=1)
-    body: Optional[str] = ""
+    subject: str = Field(..., min_length=1, max_length=100)
+    author: Optional[str] = Field(default=None, max_length=120)
+    title: str = Field(..., min_length=1, max_length=255)
+    body: Optional[str] = Field(default="", max_length=5000)
     image_data: Optional[str] = None
     audio_data: Optional[str] = None
 
 
 class ReplyCreate(BaseModel):
-    subject: str
-    question_index: int
-    author: Optional[str] = None
+    subject: str = Field(..., min_length=1, max_length=100)
+    question_index: int = Field(..., ge=0)
+    author: Optional[str] = Field(default=None, max_length=120)
     is_teacher: Optional[bool] = None
-    text: Optional[str] = ""
+    text: Optional[str] = Field(default="", max_length=5000)
     image_data: Optional[str] = None
     audio_data: Optional[str] = None
 
@@ -178,7 +232,7 @@ class ExamQuestionInput(BaseModel):
 class ExamCreateRequest(BaseModel):
     subject: str = Field(..., min_length=1, max_length=100)
     title: str = Field(..., min_length=1, max_length=200)
-    description: Optional[str] = ""
+    description: Optional[str] = Field(default="", max_length=1000)
     questions: list[ExamQuestionInput] = Field(..., min_length=1, max_length=50)
 
 
@@ -198,7 +252,7 @@ class LogsSubtabsUpdateRequest(BaseModel):
 class StudentCreate(BaseModel):
     seat_number: int = Field(..., ge=1)
     full_name: str = Field(..., min_length=2, max_length=150)
-    email: Optional[str] = None
+    email: Optional[str] = Field(default=None, max_length=150)
     is_present: bool = True
 
 
@@ -348,12 +402,12 @@ def ensure_temp_owner(db: Session):
 
 
 def ensure_default_roster(db: Session):
-    existing_seats = {
-        row[0] for row in db.query(StudentRecord.seat_number).all()
+    existing_students = {
+        row.seat_number: row for row in db.query(StudentRecord).all()
     }
-    added = False
+    changed = False
     for seat_num, student_name in DEFAULT_ROSTER_STUDENTS:
-        if seat_num not in existing_seats:
+        if seat_num not in existing_students:
             db.add(
                 StudentRecord(
                     seat_number=seat_num,
@@ -362,8 +416,11 @@ def ensure_default_roster(db: Session):
                     is_present=True,
                 )
             )
-            added = True
-    if added:
+            changed = True
+        elif seat_num == 32 and existing_students[seat_num].full_name != student_name:
+            existing_students[seat_num].full_name = student_name
+            changed = True
+    if changed:
         db.commit()
 
 
@@ -927,6 +984,7 @@ def get_daily_attendance(
     target_date: Optional[str] = None,
     period_number: int = 1,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
     parsed_date = _parse_attendance_date(target_date)
     clean_period = period_number if period_number in PERIOD_NUMBERS else 1
@@ -1056,7 +1114,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.6.0",
+        "version": "3.7.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
@@ -1067,6 +1125,7 @@ def get_state(
     target_date: Optional[str] = None,
     period_number: int = 1,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
     room = db.query(RoomState).first()
     all_questions = db.query(ForumQuestion).order_by(ForumQuestion.id.asc()).all()
@@ -1118,7 +1177,7 @@ def get_state(
 
 
 @app.get("/api/exams")
-def get_exams():
+def get_exams(_: User = Depends(get_current_user)):
     return {"ok": True, "exams": _load_exams_list()}
 
 
@@ -1185,13 +1244,9 @@ def delete_exam(
 @app.post("/api/grades", status_code=status.HTTP_201_CREATED)
 def submit_grade(
     payload: GradeSubmitRequest,
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
 ):
-    clean_student = (
-        current_user.full_name
-        if current_user
-        else ((payload.student_name or "").strip() or "طالب")
-    )
+    clean_student = current_user.full_name
     safe_score = min(payload.score, payload.total)
     grades_list = _load_grades_list()
     next_id = max([int(item.get("id", 0)) for item in grades_list], default=0) + 1
@@ -1261,8 +1316,18 @@ def update_logs_subtabs_visibility(
 def update_room(
     payload: RoomUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("owner", "admin")),
+    current_user: Optional[User] = Depends(get_optional_user),
+    x_device_key: Optional[str] = Header(default=None),
 ):
+    is_valid_device = bool(x_device_key and x_device_key == HARDWARE_SECRET_KEY)
+    is_staff = bool(current_user and current_user.role in {"owner", "admin"})
+
+    if not is_valid_device and not is_staff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="غير مصرح بتحديث حالة الفصل",
+        )
+
     room = db.query(RoomState).first()
     if payload.temperature is not None:
         room.temperature = payload.temperature
@@ -1294,7 +1359,7 @@ def update_room(
 def add_question(
     item: QuestionCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
 ):
     clean_body = (item.body or "").strip()
     clean_image = _validate_media_data(item.image_data, "data:image/", "الصورة")
@@ -1306,14 +1371,9 @@ def add_question(
             detail="يجب كتابة نص السؤال أو إرفاق صورة أو تسجيل صوتي",
         )
 
-    author_name = (
-        current_user.full_name
-        if current_user
-        else ((item.author or "").strip() or "طالب")
-    )
     new_q = ForumQuestion(
         subject=item.subject.strip(),
-        author=author_name,
+        author=current_user.full_name,
         title=item.title.strip(),
         body=clean_body,
         image_data=clean_image,
