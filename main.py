@@ -34,7 +34,7 @@ from database import (
     init_db,
 )
 
-app = FastAPI(title="Smart Classroom API", version="3.7.0")
+app = FastAPI(title="Smart Classroom API", version="3.8.0")
 
 ALLOWED_ORIGINS = [
     origin.strip()
@@ -227,12 +227,14 @@ class ExamQuestionInput(BaseModel):
     question_text: str = Field(..., min_length=1, max_length=1000)
     options: list[str] = Field(..., min_length=2, max_length=6)
     correct_index: int = Field(default=0, ge=0)
+    explanation: Optional[str] = Field(default="", max_length=2000)
 
 
 class ExamCreateRequest(BaseModel):
     subject: str = Field(..., min_length=1, max_length=100)
     title: str = Field(..., min_length=1, max_length=200)
     description: Optional[str] = Field(default="", max_length=1000)
+    duration_minutes: int = Field(default=30, ge=1, le=600)
     questions: list[ExamQuestionInput] = Field(..., min_length=1, max_length=50)
 
 
@@ -1114,7 +1116,7 @@ def root():
     return {
         "status": "ok",
         "project": "Smart Classroom API",
-        "version": "3.7.0",
+        "version": "3.8.0",
         "database": "SQLAlchemy + PostgreSQL/SQLite",
         "auth": "enabled",
     }
@@ -1197,6 +1199,7 @@ def create_exam(
                 "question_text": q.question_text.strip(),
                 "options": clean_opts,
                 "correct_index": safe_idx,
+                "explanation": (q.explanation or "").strip(),
             }
         )
 
@@ -1207,6 +1210,7 @@ def create_exam(
         "subject": payload.subject.strip(),
         "title": payload.title.strip(),
         "description": (payload.description or "").strip(),
+        "duration_minutes": payload.duration_minutes,
         "created_by": current_user.full_name,
         "created_by_role": current_user.role,
         "created_at": datetime.now(timezone.utc).isoformat(),
