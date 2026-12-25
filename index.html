@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://smart-classroom-production-84acd261.up.railway.app; object-src 'none'; base-uri 'self';" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://smart-classroom-production-84acd261.up.railway.app; object-src 'none'; base-uri 'self';"
+  />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
   <link rel="icon" href="1796856243640.png" />
 </head>
 <body>
@@ -135,19 +138,71 @@
               </tr>
             </thead>
             <tbody>
-              <tr data-teacher-id="arabic"><td>لغة عربية</td><td>ايمان عزوز</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="arabic" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="english"><td>لغة إنجليزية</td><td>محمد عبد الدايم</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="english" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="science"><td>علوم متكاملة</td><td>بدر شعبان</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="science" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="philosophy"><td>فلسفة ومنطق</td><td>صفاء صابر</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="philosophy" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="french"><td>لغة فرنسية</td><td>ريهام طارق</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="french" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="german"><td>لغة ألمانية</td><td>نعمة حامد</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="german" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="math"><td>رياضيات</td><td>محمد منصور</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="math" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="history"><td>تاريخ</td><td>احمد عبد الباقي</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="history" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="programming"><td>برمجة</td><td>غادة أحمد</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="programming" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="islamic"><td>تربية دينية إسلامية</td><td>منى</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="islamic" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="christian"><td>تربية دينية مسيحية</td><td>غنية نمر</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="christian" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="pe"><td>تربية رياضية</td><td>مبروك محمد</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="pe" type="button">مواعيد المدرس</button></td></tr>
-              <tr data-teacher-id="activities"><td>أنشطة</td><td>منال حسني / رباب فرحان / فاتن فتح الله / دلال الشامي / رضا دكروري / وردة النقراشي</td><td><button class="btn btn-primary view-schedule-btn" data-teacher="activities" type="button">مواعيد المدرس</button></td></tr>
+              <tr data-teacher-id="arabic">
+                <td>لغة عربية</td>
+                <td>ايمان عزوز</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="arabic" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="english">
+                <td>لغة إنجليزية</td>
+                <td>محمد عبد الدايم</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="english" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="science">
+                <td>علوم متكاملة</td>
+                <td>بدر شعبان</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="science" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="philosophy">
+                <td>فلسفة ومنطق</td>
+                <td>صفاء صابر</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="philosophy" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="french">
+                <td>لغة فرنسية</td>
+                <td>ريهام طارق</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="french" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="german">
+                <td>لغة ألمانية</td>
+                <td>نعمة حامد</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="german" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="math">
+                <td>رياضيات</td>
+                <td>محمد منصور</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="math" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="history">
+                <td>تاريخ</td>
+                <td>احمد عبد الباقي</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="history" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="programming">
+                <td>برمجة</td>
+                <td>غادة أحمد</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="programming" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="islamic">
+                <td>تربية دينية إسلامية</td>
+                <td>منى</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="islamic" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="christian">
+                <td>تربية دينية مسيحية</td>
+                <td>غنية نمر</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="christian" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="pe">
+                <td>تربية رياضية</td>
+                <td>مبروك محمد</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="pe" type="button">مواعيد المدرس</button></td>
+              </tr>
+              <tr data-teacher-id="activities">
+                <td>أنشطة</td>
+                <td>منال حسني / رباب فرحان / فاتن فتح الله / دلال الشامي / رضا دكروري / وردة النقراشي</td>
+                <td><button class="btn btn-primary view-schedule-btn" data-teacher="activities" type="button">مواعيد المدرس</button></td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -184,7 +239,10 @@
       <div class="cards-grid two-col sub-section" id="roomControlsGrid">
         <article class="control-card">
           <div class="control-top">
-            <div><h3>المروحة</h3><p class="muted">التحكم في تشغيل وإيقاف المروحة</p></div>
+            <div>
+              <h3>المروحة</h3>
+              <p class="muted">التحكم في تشغيل وإيقاف المروحة</p>
+            </div>
             <span id="fanStatusBadge" class="status-pill off">متوقفة</span>
           </div>
           <div class="control-actions">
@@ -195,7 +253,10 @@
 
         <article class="control-card">
           <div class="control-top">
-            <div><h3>الإضاءة</h3><p class="muted">التحكم في تشغيل وإطفاء الإضاءة</p></div>
+            <div>
+              <h3>الإضاءة</h3>
+              <p class="muted">التحكم في تشغيل وإطفاء الإضاءة</p>
+            </div>
             <span id="lightStatusBadge" class="status-pill off">مطفأة</span>
           </div>
           <div class="control-actions">
@@ -213,7 +274,13 @@
           <p class="muted">عرض كامل للـ 34 طالب مع إمكانية البحث السريع بالرقم أو الاسم.</p>
         </div>
         <div class="daily-attendance-controls">
-          <input id="studentSearchInput" class="search-input" type="search" placeholder="ابحث بالاسم أو رقم الطالب..." aria-label="بحث عن طالب" />
+          <input
+            id="studentSearchInput"
+            class="search-input"
+            type="search"
+            placeholder="ابحث بالاسم أو رقم الطالب..."
+            aria-label="بحث عن طالب"
+          />
         </div>
       </div>
       <div id="studentsGrid" class="students-grid"></div>
@@ -264,7 +331,12 @@
           <input id="questionTitleInput" class="input-field" type="text" placeholder="مثال: استفسار عن قاعدة أو درس" required />
 
           <label for="questionBodyInput">تفاصيل السؤال</label>
-          <textarea id="questionBodyInput" class="textarea-field" rows="3" placeholder="اكتب سؤالك بوضوح (أو أرفق صورة / فويس)..."></textarea>
+          <textarea
+            id="questionBodyInput"
+            class="textarea-field"
+            rows="3"
+            placeholder="اكتب سؤالك بوضوح (أو أرفق صورة / فويس)..."
+          ></textarea>
 
           <div class="media-attach-box">
             <div class="media-actions-row">
@@ -389,7 +461,9 @@
           <div class="section-header">
             <div>
               <h2>غياب فصل 1 / 7</h2>
-              <p class="muted">اليوم: <strong id="attendanceDayNameLabel">--</strong> • التاريخ: <strong id="todayDateLabel">--</strong></p>
+              <p class="muted">
+                اليوم: <strong id="attendanceDayNameLabel">--</strong> • التاريخ: <strong id="todayDateLabel">--</strong>
+              </p>
             </div>
             <div class="daily-attendance-controls">
               <button id="exportAttendanceCsvBtn" class="btn btn-secondary" type="button">تصدير CSV</button>
@@ -404,9 +478,16 @@
               <table class="periods-attendance-table" id="periodsAttendanceTable">
                 <thead>
                   <tr>
-                    <th>م</th><th>اسم الطالب</th>
-                    <th>الحصة 1</th><th>الحصة 2</th><th>الحصة 3</th><th>الحصة 4</th>
-                    <th>الحصة 5</th><th>الحصة 6</th><th>الحصة 7</th><th>الحصة 8</th>
+                    <th>م</th>
+                    <th>اسم الطالب</th>
+                    <th>الحصة 1</th>
+                    <th>الحصة 2</th>
+                    <th>الحصة 3</th>
+                    <th>الحصة 4</th>
+                    <th>الحصة 5</th>
+                    <th>الحصة 6</th>
+                    <th>الحصة 7</th>
+                    <th>الحصة 8</th>
                   </tr>
                 </thead>
                 <tbody id="periodsAttendanceTbody"></tbody>
@@ -447,7 +528,13 @@
             <div class="table-wrapper">
               <table class="schedule-table">
                 <thead>
-                  <tr><th>الطالب</th><th>المادة</th><th>الامتحان</th><th>الدرجة</th><th>التاريخ</th></tr>
+                  <tr>
+                    <th>الطالب</th>
+                    <th>المادة</th>
+                    <th>الامتحان</th>
+                    <th>الدرجة</th>
+                    <th>التاريخ</th>
+                  </tr>
                 </thead>
                 <tbody id="storedGradesTableBody"></tbody>
               </table>
@@ -589,6 +676,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=17"></script>
+  <script src="script.js?v=18"></script>
 </body>
 </html>
