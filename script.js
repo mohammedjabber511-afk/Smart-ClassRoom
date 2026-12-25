@@ -2305,6 +2305,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     } catch (_) {}
 
+    stopExamTimer();
     saveAuthSession("", null);
     applyRolePermissionsUI();
     showToast("تم تسجيل الخروج. يجب تسجيل الدخول لاستخدام المنصة.", "info");
@@ -2555,209 +2556,269 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // =========================================================
-  // مشغّل الامتحان الجديد (نافذة مستقلة مع شريط جانبي للأسئلة)
+  // مشغّل الامتحان (متوافق مع #examPlayerModal في index.html)
   // =========================================================
   const examPlayerState = {
     exam: null,
     currentIndex: 0,
     answers: {},
-    submittedResult: null
+    submittedResult: null,
+    timerId: null,
+    secondsLeft: 0
   };
 
-  function ensureExamPlayerModal() {
-    let modal = document.getElementById("examPlayerModal");
+  function stopExamTimer() {
+    if (examPlayerState.timerId) {
+      clearInterval(examPlayerState.timerId);
+      examPlayerState.timerId = null;
+    }
+  }
 
-    if (modal) {
-      return modal;
+  function formatExamTimer(totalSeconds) {
+    const safe = Math.max(0, Number(totalSeconds) || 0);
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function startExamTimer(durationMinutes) {
+    stopExamTimer();
+    const mins = Number(durationMinutes) > 0 ? Number(durationMinutes) : 30;
+    examPlayerState.secondsLeft = mins * 60;
+
+    const badge = document.getElementById("examTimerBadge");
+
+    if (badge) {
+      badge.textContent = formatExamTimer(examPlayerState.secondsLeft);
     }
 
-    modal = document.createElement("div");
-    modal.id = "examPlayerModal";
-    modal.className = "exam-player-modal hidden";
-    modal.setAttribute("role", "dialog");
-    modal.setAttribute("aria-modal", "true");
-
-    modal.innerHTML = `
-      <div class="modal-card exam-player-card">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-          <div>
-            <h3 id="examPlayerTitle" style="margin: 0;"></h3>
-            <div id="examPlayerMeta" class="muted" style="font-size: 0.9rem;"></div>
-          </div>
-          <button type="button" id="closeExamPlayerBtn" class="btn btn-secondary btn-sm">إغلاق</button>
-        </div>
-
-        <div class="exam-player-layout">
-          <div>
-            <div id="examPlayerQuestionBox" class="question-card" style="margin: 0;"></div>
-
-            <div class="exam-player-actions">
-              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <button type="button" id="prevExamQuestionBtn" class="btn btn-secondary">السؤال السابق</button>
-                <button type="button" id="nextExamQuestionBtn" class="btn btn-secondary">السؤال التالي</button>
-              </div>
-              <button type="button" id="submitExamPlayerBtn" class="btn btn-primary">تسليم الاختبار</button>
-            </div>
-
-            <div id="examPlayerResultBox" style="margin-top: 12px;"></div>
-          </div>
-
-          <aside class="exam-nav-sidebar">
-            <strong style="display: block; margin-bottom: 6px;">أسئلة الاختبار</strong>
-            <div class="muted" style="font-size: 0.8rem; line-height: 1.6;">
-              <span style="color: #2563eb; font-weight: 700;">■</span> الحالي &nbsp;
-              <span style="color: #ca8a04; font-weight: 700;">■</span> محلول &nbsp;
-              <span style="color: #111827; font-weight: 700;">■</span> لم يُحل
-            </div>
-            <div id="examQuestionNavGrid" class="exam-q-grid"></div>
-          </aside>
-        </div>
-      </div>
-    `;
-
-    document.body.appendChild(modal);
-
-    modal.addEventListener("click", (e) => {
-      if (e.target === modal) {
-        closeModal(modal);
+    examPlayerState.timerId = setInterval(() => {
+      if (examPlayerState.submittedResult) {
+        stopExamTimer();
+        return;
       }
-    });
 
-    document.getElementById("closeExamPlayerBtn").addEventListener("click", () => {
-      closeModal(modal);
-    });
+      examPlayerState.secondsLeft -= 1;
 
-    document.getElementById("prevExamQuestionBtn").addEventListener("click", () => {
-      if (examPlayerState.currentIndex > 0) {
-        examPlayerState.currentIndex -= 1;
-        renderExamPlayer();
+      if (badge) {
+        badge.textContent = formatExamTimer(examPlayerState.secondsLeft);
       }
-    });
 
-    document.getElementById("nextExamQuestionBtn").addEventListener("click", () => {
-      const total = examPlayerState.exam?.questions?.length || 0;
-
-      if (examPlayerState.currentIndex < total - 1) {
-        examPlayerState.currentIndex += 1;
-        renderExamPlayer();
+      if (examPlayerState.secondsLeft <= 0) {
+        stopExamTimer();
+        submitExamPlayerAnswers({ forceSubmit: true });
       }
-    });
-
-    document.getElementById("submitExamPlayerBtn").addEventListener("click", () => {
-      submitExamPlayerAnswers();
-    });
-
-    return modal;
+    }, 1000);
   }
 
   function renderExamPlayer() {
     const exam = examPlayerState.exam;
+    const modal = document.getElementById("examPlayerModal");
 
-    if (!exam) {
+    if (!exam || !modal) {
       return;
     }
 
     const questions = Array.isArray(exam.questions) ? exam.questions : [];
-    const idx = Math.max(0, Math.min(examPlayerState.currentIndex, questions.length - 1));
+    const idx = Math.max(0, Math.min(examPlayerState.currentIndex, Math.max(0, questions.length - 1)));
     examPlayerState.currentIndex = idx;
 
-    document.getElementById("examPlayerTitle").textContent = exam.title || "اختبار";
-    document.getElementById("examPlayerMeta").textContent =
-      `المادة: ${exam.subject || ""} • بواسطة: ${exam.created_by || "مدرس"} • عدد الأسئلة: ${questions.length}`;
+    const titleEl = document.getElementById("examPlayerTitle");
+    const metaEl = document.getElementById("examPlayerMeta");
+    const progressFill = document.getElementById("examProgressFill");
+    const statusBar = document.getElementById("examQuestionStatusBar");
+    const qTextEl = document.getElementById("examCurrentQuestionText");
+    const explanationBox = document.getElementById("examExplanationBox");
+    const explanationText = document.getElementById("examExplanationText");
+    const optionsList = document.getElementById("examCurrentOptionsList");
+    const navGrid = document.getElementById("examNavigatorGrid");
 
-    const navGrid = document.getElementById("examQuestionNavGrid");
-    navGrid.innerHTML = "";
+    if (titleEl) {
+      titleEl.textContent = exam.title || "اختبار";
+    }
 
-    questions.forEach((_, qIdx) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
+    if (metaEl) {
+      metaEl.textContent = `المادة: ${exam.subject || ""} • بواسطة: ${exam.created_by || "مدرس"} • عدد الأسئلة: ${questions.length}`;
+    }
 
-      const isAnswered = examPlayerState.answers[qIdx] !== undefined;
-      const isCurrent = qIdx === idx;
+    const answeredCount = Object.keys(examPlayerState.answers).filter(
+      (k) => examPlayerState.answers[k] !== undefined
+    ).length;
 
-      btn.className = "exam-q-nav-btn";
+    if (progressFill) {
+      const pct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
+      progressFill.style.width = `${pct}%`;
+    }
 
-      if (isCurrent) {
-        btn.classList.add("current");
-      } else if (isAnswered) {
-        btn.classList.add("answered");
-      }
+    if (navGrid) {
+      navGrid.innerHTML = "";
 
-      btn.textContent = String(qIdx + 1);
-      btn.addEventListener("click", () => {
-        examPlayerState.currentIndex = qIdx;
-        renderExamPlayer();
+      questions.forEach((qItem, qIdx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "exam-nav-num";
+
+        const isCurrent = qIdx === idx;
+        const selected = examPlayerState.answers[qIdx];
+        const isAnswered = selected !== undefined;
+
+        if (examPlayerState.submittedResult) {
+          const isWrong = Number(selected) !== Number(qItem.correct_index);
+
+          if (isWrong) {
+            btn.classList.add("wrong");
+          } else {
+            btn.classList.add("answered");
+          }
+        } else if (isAnswered) {
+          btn.classList.add("answered");
+        }
+
+        if (isCurrent) {
+          btn.classList.add("current");
+        }
+
+        btn.textContent = String(qIdx + 1);
+        btn.addEventListener("click", () => {
+          examPlayerState.currentIndex = qIdx;
+          renderExamPlayer();
+        });
+
+        navGrid.appendChild(btn);
       });
-
-      navGrid.appendChild(btn);
-    });
+    }
 
     const q = questions[idx];
-    const qBox = document.getElementById("examPlayerQuestionBox");
-    const opts = Array.isArray(q?.options) ? q.options : [];
+
+    if (!q) {
+      if (qTextEl) {
+        qTextEl.textContent = "لا توجد أسئلة في هذا الاختبار.";
+      }
+
+      if (optionsList) {
+        optionsList.innerHTML = "";
+      }
+
+      return;
+    }
+
     const selectedOpt = examPlayerState.answers[idx];
+    const isSubmitted = Boolean(examPlayerState.submittedResult);
 
-    const optionsHTML = opts
-      .map((optText, oIdx) => {
-        const checked = Number(selectedOpt) === oIdx ? "checked" : "";
-        const isCorrect = examPlayerState.submittedResult && Number(q.correct_index) === oIdx;
-        const note = isCorrect ? " — (إجابة صحيحة)" : "";
+    if (statusBar) {
+      statusBar.className = "exam-status-banner";
 
-        return `
-          <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; cursor: pointer;">
-            <input type="radio" name="player_q_${idx}" value="${oIdx}" ${checked} />
-            <span>${escapeHTML(optText)}${escapeHTML(note)}</span>
-          </label>
+      if (isSubmitted) {
+        const isCorrect = Number(selectedOpt) === Number(q.correct_index);
+        statusBar.classList.add(isCorrect ? "correct" : "wrong");
+        statusBar.textContent = isCorrect
+          ? `السؤال ${idx + 1} من ${questions.length} — إجابة صحيحة`
+          : `السؤال ${idx + 1} من ${questions.length} — إجابة خاطئة`;
+      } else {
+        statusBar.textContent =
+          selectedOpt !== undefined
+            ? `السؤال ${idx + 1} من ${questions.length} — تمت الإجابة`
+            : `السؤال ${idx + 1} من ${questions.length} — لم تتم الإجابة`;
+      }
+    }
+
+    if (qTextEl) {
+      qTextEl.textContent = `${idx + 1}. ${q.question_text || ""}`;
+    }
+
+    if (explanationBox && explanationText) {
+      const exp = q.explanation || q.rationale || "";
+
+      if (isSubmitted && exp) {
+        explanationText.textContent = exp;
+        explanationBox.classList.remove("hidden");
+      } else {
+        explanationText.textContent = "";
+        explanationBox.classList.add("hidden");
+      }
+    }
+
+    if (optionsList) {
+      optionsList.innerHTML = "";
+      const opts = Array.isArray(q.options) ? q.options : [];
+      const letters = ["أ", "ب", "ج", "د", "هـ"];
+
+      opts.forEach((optText, oIdx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "exam-option-btn";
+
+        if (Number(selectedOpt) === oIdx) {
+          btn.classList.add("selected");
+        }
+
+        if (isSubmitted) {
+          if (Number(q.correct_index) === oIdx) {
+            btn.classList.add("correct");
+          } else if (Number(selectedOpt) === oIdx) {
+            btn.classList.add("wrong");
+          }
+        }
+
+        btn.innerHTML = `
+          <span class="exam-option-letter">${letters[oIdx] || oIdx + 1}</span>
+          <span>${escapeHTML(optText)}</span>
         `;
-      })
-      .join("");
 
-    qBox.innerHTML = `
-      <div style="font-weight: 700; margin-bottom: 12px;">${idx + 1}. ${escapeHTML(q?.question_text || "")}</div>
-      <div>${optionsHTML}</div>
-    `;
+        btn.addEventListener("click", () => {
+          if (examPlayerState.submittedResult) {
+            return;
+          }
 
-    qBox.querySelectorAll(`input[name="player_q_${idx}"]`).forEach((radio) => {
-      radio.addEventListener("change", (e) => {
-        examPlayerState.answers[idx] = Number(e.target.value);
-        renderExamPlayer();
+          examPlayerState.answers[idx] = oIdx;
+          renderExamPlayer();
+        });
+
+        optionsList.appendChild(btn);
       });
-    });
+    }
 
-    document.getElementById("prevExamQuestionBtn").disabled = idx === 0;
-    document.getElementById("nextExamQuestionBtn").disabled = idx >= questions.length - 1;
+    const prevBtn = document.getElementById("examPrevBtn");
+    const nextBtn = document.getElementById("examNextBtn");
+    const submitBtn = document.getElementById("examSubmitBtn");
 
-    const resultBox = document.getElementById("examPlayerResultBox");
+    if (prevBtn) {
+      prevBtn.disabled = idx === 0;
+    }
 
-    if (examPlayerState.submittedResult) {
-      const { score, total } = examPlayerState.submittedResult;
-      resultBox.innerHTML = `
-        <div class="reply-item teacher-reply">
-          <strong>نتيجتك: ${score} من ${total}</strong>
-        </div>
-      `;
-    } else {
-      resultBox.innerHTML = "";
+    if (nextBtn) {
+      nextBtn.disabled = idx >= questions.length - 1;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = isSubmitted;
+      submitBtn.textContent = isSubmitted
+        ? `تم التسليم (${examPlayerState.submittedResult.score}/${examPlayerState.submittedResult.total})`
+        : "تسليم الاختبار";
     }
   }
 
-  async function submitExamPlayerAnswers() {
+  async function submitExamPlayerAnswers({ forceSubmit = false } = {}) {
     const exam = examPlayerState.exam;
 
-    if (!exam || !isAuthenticated()) {
+    if (!exam || !isAuthenticated() || examPlayerState.submittedResult) {
       return;
     }
 
     const questions = Array.isArray(exam.questions) ? exam.questions : [];
 
-    for (let i = 0; i < questions.length; i += 1) {
-      if (examPlayerState.answers[i] === undefined) {
-        showToast(`لم تقم بحل السؤال رقم ${i + 1} بعد`, "error");
-        examPlayerState.currentIndex = i;
-        renderExamPlayer();
-        return;
+    if (!forceSubmit) {
+      for (let i = 0; i < questions.length; i += 1) {
+        if (examPlayerState.answers[i] === undefined) {
+          showToast(`لم تقم بحل السؤال رقم ${i + 1} بعد`, "error");
+          examPlayerState.currentIndex = i;
+          renderExamPlayer();
+          return;
+        }
       }
     }
+
+    stopExamTimer();
 
     let score = 0;
 
@@ -2802,11 +2863,62 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (_) {}
   }
 
+  function bindExamPlayerControlsOnce() {
+    const modal = document.getElementById("examPlayerModal");
+
+    if (!modal || modal.dataset.bound === "true") {
+      return;
+    }
+
+    modal.dataset.bound = "true";
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) {
+        stopExamTimer();
+        closeModal(modal);
+      }
+    });
+
+    document.getElementById("closeExamPlayerBtn")?.addEventListener("click", () => {
+      stopExamTimer();
+      closeModal(modal);
+    });
+
+    document.getElementById("examPrevBtn")?.addEventListener("click", () => {
+      if (examPlayerState.currentIndex > 0) {
+        examPlayerState.currentIndex -= 1;
+        renderExamPlayer();
+      }
+    });
+
+    document.getElementById("examNextBtn")?.addEventListener("click", () => {
+      const total = examPlayerState.exam?.questions?.length || 0;
+
+      if (examPlayerState.currentIndex < total - 1) {
+        examPlayerState.currentIndex += 1;
+        renderExamPlayer();
+      }
+    });
+
+    document.getElementById("examSubmitBtn")?.addEventListener("click", () => {
+      submitExamPlayerAnswers();
+    });
+  }
+
   function openExamPlayer(exam) {
     if (!isAuthenticated()) {
       promptLoginRequired();
       return;
     }
+
+    const modal = document.getElementById("examPlayerModal");
+
+    if (!modal) {
+      showToast("نافذة الامتحان غير موجودة في الصفحة", "error");
+      return;
+    }
+
+    bindExamPlayerControlsOnce();
 
     const saved = examAttemptsById[exam.id];
     examPlayerState.exam = exam;
@@ -2816,9 +2928,20 @@ document.addEventListener("DOMContentLoaded", () => {
       ? { score: saved.score, total: saved.total }
       : null;
 
-    const modal = ensureExamPlayerModal();
+    modal.style.zIndex = "10000";
     renderExamPlayer();
     openModal(modal);
+
+    if (!examPlayerState.submittedResult) {
+      startExamTimer(exam.duration_minutes || exam.duration || 30);
+    } else {
+      stopExamTimer();
+      const badge = document.getElementById("examTimerBadge");
+
+      if (badge) {
+        badge.textContent = "مكتمل";
+      }
+    }
   }
 
   function renderExams() {
@@ -2850,24 +2973,35 @@ document.addEventListener("DOMContentLoaded", () => {
 
     examsData.forEach((exam) => {
       const card = document.createElement("article");
-      card.className = "question-card";
+      card.className = "exam-card";
 
       const questionsCount = Array.isArray(exam.questions) ? exam.questions.length : 0;
+      const durationMins = Number(exam.duration_minutes || exam.duration || 30);
       const savedAttempt = examAttemptsById[exam.id] || null;
 
       card.innerHTML = `
-        <div class="question-meta">
-          <span>المادة: <strong>${escapeHTML(exam.subject || "")}</strong> • بواسطة: ${escapeHTML(exam.created_by || "مدرس")}</span>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            ${savedAttempt ? `<span class="teacher-badge">درجتك: ${savedAttempt.score}/${savedAttempt.total}</span>` : ""}
+        <div class="exam-card-banner">
+          <div class="exam-card-icon">📝</div>
+        </div>
+        <div class="exam-card-body">
+          <div class="exam-card-type">${escapeHTML(exam.subject || "اختبار")}</div>
+          <h3 class="exam-card-title">${escapeHTML(exam.title || "")}</h3>
+          ${exam.description ? `<p class="exam-card-desc">${escapeHTML(exam.description)}</p>` : ""}
+          <div class="exam-stats-row">
+            <div class="exam-stat-box">
+              <span class="muted">الأسئلة</span>
+              <strong>${questionsCount}</strong>
+            </div>
+            <div class="exam-stat-box">
+              <span class="muted">المدة</span>
+              <strong>${durationMins} د</strong>
+            </div>
+          </div>
+          ${savedAttempt ? `<div class="teacher-badge" style="text-align:center;">درجتك: ${savedAttempt.score}/${savedAttempt.total}</div>` : ""}
+          <div style="display:flex; gap:8px; margin-top:auto;">
+            <button type="button" class="btn exam-enter-btn start-exam-btn">بدء الامتحان</button>
             ${canDeleteExam ? `<button type="button" class="btn btn-secondary btn-sm delete-exam-btn" data-exam-id="${escapeHTML(exam.id)}">حذف</button>` : ""}
           </div>
-        </div>
-        <h3 class="question-title">${escapeHTML(exam.title || "")}</h3>
-        ${exam.description ? `<p class="question-body">${escapeHTML(exam.description)}</p>` : ""}
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap;">
-          <span class="muted" style="font-size: 0.9rem;">عدد الأسئلة: ${questionsCount}</span>
-          <button type="button" class="btn btn-primary start-exam-btn">بدء الامتحان</button>
         </div>
       `;
 
@@ -3068,6 +3202,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const examPlayerModal = document.getElementById("examPlayerModal");
 
       if (examPlayerModal) {
+        stopExamTimer();
         closeModal(examPlayerModal);
       }
     }
