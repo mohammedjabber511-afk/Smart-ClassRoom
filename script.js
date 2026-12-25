@@ -241,72 +241,24 @@ document.addEventListener("DOMContentLoaded", () => {
   );
 
   const teacherSubjectsMap = {
-    arabic: {
-      subject: "لغة عربية",
-      teacher: "ايمان عزوز",
-      matchKeywords: ["لغة عربية"]
-    },
-    english: {
-      subject: "لغة إنجليزية",
-      teacher: "محمد عبد الدايم",
-      matchKeywords: ["لغة انجليزية", "لغة إنجليزية"]
-    },
-    science: {
-      subject: "علوم متكاملة",
-      teacher: "بدر شعبان",
-      matchKeywords: ["علوم متكاملة"]
-    },
-    philosophy: {
-      subject: "فلسفة ومنطق",
-      teacher: "صفاء صابر",
-      matchKeywords: ["فلسفة"]
-    },
-    french: {
-      subject: "لغة فرنسية",
-      teacher: "ريهام طارق",
-      matchKeywords: ["لغة ثانية", "لغة فرنسية"]
-    },
-    german: {
-      subject: "لغة ألمانية",
-      teacher: "نعمة حامد",
-      matchKeywords: ["لغة ثانية", "لغة ألمانية"]
-    },
+    arabic: { subject: "لغة عربية", teacher: "ايمان عزوز", matchKeywords: ["لغة عربية"] },
+    english: { subject: "لغة إنجليزية", teacher: "محمد عبد الدايم", matchKeywords: ["لغة انجليزية", "لغة إنجليزية"] },
+    science: { subject: "علوم متكاملة", teacher: "بدر شعبان", matchKeywords: ["علوم متكاملة"] },
+    philosophy: { subject: "فلسفة ومنطق", teacher: "صفاء صابر", matchKeywords: ["فلسفة"] },
+    french: { subject: "لغة فرنسية", teacher: "ريهام طارق", matchKeywords: ["لغة ثانية", "لغة فرنسية"] },
+    german: { subject: "لغة ألمانية", teacher: "نعمة حامد", matchKeywords: ["لغة ثانية", "لغة ألمانية"] },
     math: {
       subject: "رياضيات",
       teacher: "محمد منصور",
       matchKeywords: ["رياضيات"],
       excludeKeywords: ["تربية رياضيات", "تربية رياضية"]
     },
-    history: {
-      subject: "تاريخ",
-      teacher: "احمد عبد الباقي",
-      matchKeywords: ["تاريخ"]
-    },
-    programming: {
-      subject: "برمجة",
-      teacher: "غادة أحمد",
-      matchKeywords: ["برمجة"]
-    },
-    islamic: {
-      subject: "تربية دينية إسلامية",
-      teacher: "منى",
-      matchKeywords: ["تربية دينية"]
-    },
-    christian: {
-      subject: "تربية دينية مسيحية",
-      teacher: "غنية نمر",
-      matchKeywords: ["تربية دينية"]
-    },
-    pe: {
-      subject: "تربية رياضية",
-      teacher: "مبروك محمد",
-      matchKeywords: ["تربية رياضيات", "تربية رياضية"]
-    },
-    activities: {
-      subject: "أنشطة",
-      teacher: "مشرف الأنشطة",
-      matchKeywords: ["أنشطة"]
-    }
+    history: { subject: "تاريخ", teacher: "احمد عبد الباقي", matchKeywords: ["تاريخ"] },
+    programming: { subject: "برمجة", teacher: "غادة أحمد", matchKeywords: ["برمجة"] },
+    islamic: { subject: "تربية دينية إسلامية", teacher: "منى", matchKeywords: ["تربية دينية"] },
+    christian: { subject: "تربية دينية مسيحية", teacher: "غنية نمر", matchKeywords: ["تربية دينية"] },
+    pe: { subject: "تربية رياضية", teacher: "مبروك محمد", matchKeywords: ["تربية رياضيات", "تربية رياضية"] },
+    activities: { subject: "أنشطة", teacher: "مشرف الأنشطة", matchKeywords: ["أنشطة"] }
   };
 
   function getTeacherSlotsFromScheduleTable(teacherKey) {
@@ -326,15 +278,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const cellText = cells[periodIdx].textContent.trim();
         if (!cellText) continue;
 
-        const isExcluded = (info.excludeKeywords || []).some((kw) =>
-          cellText.includes(kw)
-        );
+        const isExcluded = (info.excludeKeywords || []).some((kw) => cellText.includes(kw));
         if (isExcluded) continue;
 
-        const isMatched = (info.matchKeywords || []).some((kw) =>
-          cellText.includes(kw)
-        );
-
+        const isMatched = (info.matchKeywords || []).some((kw) => cellText.includes(kw));
         if (isMatched) {
           const extraNote = cellText === "لغة ثانية" ? " (لغة ثانية)" : "";
           slots.push(`${dayName} — الحصة ${periodIdx}${extraNote}`);
@@ -649,9 +596,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateAttendanceHeaderUI() {
     const dayName = getArabicWeekdayName(currentAttendanceDate);
-    if (attendanceDayNameLabel) {
-      attendanceDayNameLabel.textContent = dayName;
-    }
+    if (attendanceDayNameLabel) attendanceDayNameLabel.textContent = dayName;
     if (todayDateLabel) {
       todayDateLabel.textContent = `${formatArabicFullDate(currentAttendanceDate)} (${currentAttendanceDate})`;
     }
@@ -679,22 +624,14 @@ document.addEventListener("DOMContentLoaded", () => {
         } else if (status === "escaped") {
           escapedInPeriod.push({ seat_number: st.id, full_name: st.name });
           if (!escapedBySeat.has(st.id)) {
-            escapedBySeat.set(st.id, {
-              seat_number: st.id,
-              full_name: st.name,
-              periods: [p.num]
-            });
+            escapedBySeat.set(st.id, { seat_number: st.id, full_name: st.name, periods: [p.num] });
           } else {
             escapedBySeat.get(st.id).periods.push(p.num);
           }
         } else {
           absentInPeriod.push({ seat_number: st.id, full_name: st.name });
           if (!absentBySeat.has(st.id)) {
-            absentBySeat.set(st.id, {
-              seat_number: st.id,
-              full_name: st.name,
-              periods: [p.num]
-            });
+            absentBySeat.set(st.id, { seat_number: st.id, full_name: st.name, periods: [p.num] });
           } else {
             absentBySeat.get(st.id).periods.push(p.num);
           }
@@ -734,11 +671,8 @@ document.addEventListener("DOMContentLoaded", () => {
   function upsertCurrentDayInHistory(dateStr) {
     const entry = buildDaySummaryFromPeriodsGrid(dateStr, periodsAttendanceGrid);
     const idx = attendanceDaysList.findIndex((item) => item.date === dateStr);
-    if (idx >= 0) {
-      attendanceDaysList[idx] = entry;
-    } else {
-      attendanceDaysList.unshift(entry);
-    }
+    if (idx >= 0) attendanceDaysList[idx] = entry;
+    else attendanceDaysList.unshift(entry);
     attendanceDaysList.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }
 
@@ -757,18 +691,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const dayWeekday = getArabicWeekdayName(dayItem.date);
       const absentList = Array.isArray(dayItem.absent_students)
         ? dayItem.absent_students
-        : (dayItem.absent_names || []).map((name, idx) => ({
-            seat_number: idx + 1,
-            full_name: name,
-            periods: []
-          }));
+        : (dayItem.absent_names || []).map((name, idx) => ({ seat_number: idx + 1, full_name: name, periods: [] }));
       const escapedList = Array.isArray(dayItem.escaped_students)
         ? dayItem.escaped_students
-        : (dayItem.escaped_names || []).map((name, idx) => ({
-            seat_number: idx + 1,
-            full_name: name,
-            periods: []
-          }));
+        : (dayItem.escaped_names || []).map((name, idx) => ({ seat_number: idx + 1, full_name: name, periods: [] }));
 
       const escapedCount = typeof dayItem.escaped_count === "number" ? dayItem.escaped_count : escapedList.length;
 
@@ -825,10 +751,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const ul = document.createElement("ul");
           ul.className = "absent-students-list";
           absentList.forEach((st) => {
-            const periodText =
-              Array.isArray(st.periods) && st.periods.length > 0
-                ? ` (الحصص: ${st.periods.join("، ")})`
-                : "";
+            const periodText = Array.isArray(st.periods) && st.periods.length > 0 ? ` (الحصص: ${st.periods.join("، ")})` : "";
             const li = document.createElement("li");
             li.className = "absent-student-item";
             li.innerHTML = `<span class="student-num">#${escapeHTML(st.seat_number)}</span> <span>${escapeHTML(st.full_name)}${escapeHTML(periodText)}</span>`;
@@ -849,10 +772,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const escUl = document.createElement("ul");
           escUl.className = "absent-students-list";
           escapedList.forEach((st) => {
-            const periodText =
-              Array.isArray(st.periods) && st.periods.length > 0
-                ? ` (الحصص: ${st.periods.join("، ")})`
-                : "";
+            const periodText = Array.isArray(st.periods) && st.periods.length > 0 ? ` (الحصص: ${st.periods.join("، ")})` : "";
             const li = document.createElement("li");
             li.className = "absent-student-item";
             li.innerHTML = `<span class="attendance-tag escaped">ه</span> <span>${escapeHTML(st.full_name)}${escapeHTML(periodText)}</span>`;
@@ -869,11 +789,8 @@ document.addEventListener("DOMContentLoaded", () => {
           promptLoginRequired();
           return;
         }
-        if (expandedAttendanceDays.has(dayItem.date)) {
-          expandedAttendanceDays.delete(dayItem.date);
-        } else {
-          expandedAttendanceDays.add(dayItem.date);
-        }
+        if (expandedAttendanceDays.has(dayItem.date)) expandedAttendanceDays.delete(dayItem.date);
+        else expandedAttendanceDays.add(dayItem.date);
         renderAttendanceDaysDivs();
       };
 
@@ -926,13 +843,9 @@ document.addEventListener("DOMContentLoaded", () => {
           : true;
         const status = studentStatuses[p.num];
 
-        if (status === "present") {
-          presentCountsByPeriod[p.num] += 1;
-        } else if (status === "escaped") {
-          escapedCountsByPeriod[p.num] += 1;
-        } else {
-          absentCountsByPeriod[p.num] += 1;
-        }
+        if (status === "present") presentCountsByPeriod[p.num] += 1;
+        else if (status === "escaped") escapedCountsByPeriod[p.num] += 1;
+        else absentCountsByPeriod[p.num] += 1;
 
         const cellTd = document.createElement("td");
         cellTd.className = "period-cell";
@@ -1003,14 +916,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     const daySummary = buildDaySummaryFromPeriodsGrid(currentAttendanceDate, periodsAttendanceGrid);
-    const absentText =
-      daySummary.absent_names.length > 0
-        ? `الغائبون: ${daySummary.absent_names.join("، ")}`
-        : "لا يوجد غياب اليوم";
-    const escapedText =
-      daySummary.escaped_names.length > 0
-        ? ` | الهاربون (ه): ${daySummary.escaped_names.join("، ")}`
-        : "";
+    const absentText = daySummary.absent_names.length > 0 ? `الغائبون: ${daySummary.absent_names.join("، ")}` : "لا يوجد غياب اليوم";
+    const escapedText = daySummary.escaped_names.length > 0 ? ` | الهاربون (ه): ${daySummary.escaped_names.join("، ")}` : "";
 
     dailyAttendanceSummary.innerHTML = `
       <span>إجمالي الطلاب: <strong>${studentsData.length}</strong> | غائبون: <strong>${daySummary.absent_count}</strong> | هروب (ه): <strong>${daySummary.escaped_count}</strong></span>
@@ -1038,11 +945,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const csvContent =
       "\uFEFF" +
-      rows
-        .map((row) =>
-          row.map((val) => `"${String(val).replaceAll('"', '""')}"`).join(",")
-        )
-        .join("\n");
+      rows.map((row) => row.map((val) => `"${String(val).replaceAll('"', '""')}"`).join(",")).join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1056,31 +959,21 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("تم تصدير ملف الغياب CSV بنجاح", "success");
   }
 
-  if (exportAttendanceCsvBtn) {
-    exportAttendanceCsvBtn.addEventListener("click", exportTodayAttendanceToCSV);
-  }
+  if (exportAttendanceCsvBtn) exportAttendanceCsvBtn.addEventListener("click", exportTodayAttendanceToCSV);
 
   function saveAuthSession(token, user) {
     authToken = token || "";
     currentUser = user || null;
-    if (authToken) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, authToken);
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-    if (currentUser) {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(currentUser));
-    } else {
-      localStorage.removeItem(USER_STORAGE_KEY);
-    }
+    if (authToken) localStorage.setItem(TOKEN_STORAGE_KEY, authToken);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+    if (currentUser) localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(currentUser));
+    else localStorage.removeItem(USER_STORAGE_KEY);
     syncPlatformAuthGate();
   }
 
   function authHeaders(extra = {}) {
     const headers = { ...extra };
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     return headers;
   }
 
@@ -1099,9 +992,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     LOG_SUBTABS.forEach((st) => {
       const panel = document.getElementById(`log-subpanel-${st.key}`);
-      if (panel) {
-        panel.classList.toggle("hidden", st.key !== subtabKey);
-      }
+      if (panel) panel.classList.toggle("hidden", st.key !== subtabKey);
     });
 
     if (subtabKey === "attendance") {
@@ -1135,21 +1026,14 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
 
-    if (allowedKeys.length > 0 && !allowedKeys.includes(activeLogSubtab)) {
-      switchLogSubtab(allowedKeys[0]);
-    } else if (allowedKeys.includes(activeLogSubtab)) {
-      switchLogSubtab(activeLogSubtab);
-    }
+    if (allowedKeys.length > 0 && !allowedKeys.includes(activeLogSubtab)) switchLogSubtab(allowedKeys[0]);
+    else if (allowedKeys.includes(activeLogSubtab)) switchLogSubtab(activeLogSubtab);
   }
 
   function renderStudentsRolesPanelVisibility() {
     const ownerFlag = isOwner();
-    if (ownerStudentsBox) {
-      ownerStudentsBox.classList.toggle("hidden", !ownerFlag);
-    }
-    if (studentsRolesOwnerOnlyNote) {
-      studentsRolesOwnerOnlyNote.classList.toggle("hidden", ownerFlag);
-    }
+    if (ownerStudentsBox) ownerStudentsBox.classList.toggle("hidden", !ownerFlag);
+    if (studentsRolesOwnerOnlyNote) studentsRolesOwnerOnlyNote.classList.toggle("hidden", ownerFlag);
   }
 
   function renderLogsTeacherVisibilityControls() {
@@ -1172,10 +1056,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       btn.addEventListener("click", async () => {
         if (!isAuthenticated() || !isOwnerOrAdmin()) return;
-        teacherVisibleSubtabs = {
-          ...teacherVisibleSubtabs,
-          [st.key]: !isVisible
-        };
+        teacherVisibleSubtabs = { ...teacherVisibleSubtabs, [st.key]: !isVisible };
         renderLogsTeacherVisibilityControls();
         applyRolePermissionsUI();
 
@@ -1276,23 +1157,15 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadLogsDataFromBackend() {
     if (!isAuthenticated() || !authToken || !canAccessLogsTab()) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/api/logs`, {
-        headers: authHeaders()
-      });
+      const res = await fetch(`${API_BASE_URL}/api/logs`, { headers: authHeaders() });
       if (!res.ok) return;
       const data = await res.json();
       if (data.teacher_visible && typeof data.teacher_visible === "object") {
         teacherVisibleSubtabs = { ...teacherVisibleSubtabs, ...data.teacher_visible };
       }
-      if (Array.isArray(data.grades)) {
-        gradesData = data.grades;
-      }
-      if (Array.isArray(data.exams)) {
-        examsData = data.exams;
-      }
-      if (Array.isArray(data.logs)) {
-        logsEntries = data.logs;
-      }
+      if (Array.isArray(data.grades)) gradesData = data.grades;
+      if (Array.isArray(data.exams)) examsData = data.exams;
+      if (Array.isArray(data.logs)) logsEntries = data.logs;
       renderLogsTeacherVisibilityControls();
       renderStoredExamsAndGrades();
       renderActivityLogsList();
@@ -1347,14 +1220,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function readBlobAsDataURL(blob, maxBytes = 3_200_000) {
     return new Promise((resolve, reject) => {
-      if (!blob) {
-        reject(new Error("لا يوجد ملف صوتي"));
-        return;
-      }
-      if (blob.size > maxBytes) {
-        reject(new Error("حجم الملف الصوتي كبير جداً (الحد الأقصى 3 ميجابايت)"));
-        return;
-      }
+      if (!blob) return reject(new Error("لا يوجد ملف صوتي"));
+      if (blob.size > maxBytes) return reject(new Error("حجم الملف الصوتي كبير جداً (الحد الأقصى 3 ميجابايت)"));
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("فشل قراءة الملف الصوتي"));
       reader.onload = () => resolve(String(reader.result || ""));
@@ -1417,9 +1284,7 @@ document.addEventListener("DOMContentLoaded", () => {
         mediaRecorder = new MediaRecorder(mediaStream);
 
         mediaRecorder.ondataavailable = (event) => {
-          if (event.data && event.data.size > 0) {
-            audioChunks.push(event.data);
-          }
+          if (event.data && event.data.size > 0) audioChunks.push(event.data);
         };
 
         mediaRecorder.onstop = async () => {
@@ -1448,12 +1313,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         timerInterval = setInterval(() => {
           secondsElapsed += 1;
-          if (statusEl) {
-            statusEl.textContent = `جاري التسجيل... ${formatSeconds(secondsElapsed)}`;
-          }
-          if (secondsElapsed >= 90 && mediaRecorder && mediaRecorder.state === "recording") {
-            mediaRecorder.stop();
-          }
+          if (statusEl) statusEl.textContent = `جاري التسجيل... ${formatSeconds(secondsElapsed)}`;
+          if (secondsElapsed >= 90 && mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
         }, 1000);
       } catch (_) {
         stopStreamTracks();
@@ -1462,9 +1323,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    if (recordBtn) {
-      recordBtn.addEventListener("click", toggleRecording);
-    }
+    if (recordBtn) recordBtn.addEventListener("click", toggleRecording);
 
     return {
       cancelIfRecording() {
@@ -1634,9 +1493,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   setInterval(() => checkDayRolloverAndSync(), 30_000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && isAuthenticated()) {
-      checkDayRolloverAndSync();
-    }
+    if (!document.hidden && isAuthenticated()) checkDayRolloverAndSync();
   });
 
   if (markAllPresentBtn) {
@@ -1672,9 +1529,7 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
         localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, currentAttendanceDate);
-        if (Array.isArray(data.days)) {
-          attendanceDaysList = data.days;
-        }
+        if (Array.isArray(data.days)) attendanceDaysList = data.days;
         if (data.room && typeof data.room.attendance_count === "number") {
           roomState.attendanceCount = data.room.attendance_count;
           renderRoomState();
@@ -1691,8 +1546,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function applyRolePermissionsUI() {
-    syncPlatformAuthGate();
-
     const loggedIn = isAuthenticated();
 
     if (loggedIn && currentUser) {
@@ -1701,12 +1554,10 @@ document.addEventListener("DOMContentLoaded", () => {
       openLoginBtn.classList.add("hidden");
       openSignupBtn.classList.add("hidden");
       logoutBtn.classList.remove("hidden");
-      if (authorInput && !authorInput.value.trim()) {
-        authorInput.value = currentUser.full_name;
-      }
+      if (authorInput && !authorInput.value.trim()) authorInput.value = currentUser.full_name;
     } else {
-      currentUser = null;
-      authToken = "";
+      // توحيد مسح الجلسة (الذاكرة + localStorage) عند عدم وجود جلسة صالحة
+      saveAuthSession("", null);
       currentUserBadge.textContent = "";
       currentUserBadge.classList.add("hidden");
       openLoginBtn.classList.remove("hidden");
@@ -1714,37 +1565,24 @@ document.addEventListener("DOMContentLoaded", () => {
       logoutBtn.classList.add("hidden");
     }
 
+    syncPlatformAuthGate();
+
     const roomAllowed = canControlRoom();
-    if (roomControlsGrid) {
-      roomControlsGrid.classList.toggle("hidden", !roomAllowed);
-    }
+    if (roomControlsGrid) roomControlsGrid.classList.toggle("hidden", !roomAllowed);
     toggleFanBtn.disabled = !roomAllowed;
     fanModeBtn.disabled = !roomAllowed;
     toggleLightBtn.disabled = !roomAllowed;
     lightModeBtn.disabled = !roomAllowed;
 
-    if (markAllPresentBtn) {
-      markAllPresentBtn.classList.toggle("hidden", !canToggleAttendance());
-    }
-    if (saveDailyAttendanceBtn) {
-      saveDailyAttendanceBtn.classList.toggle("hidden", !canToggleAttendance());
-    }
-
-    if (examCreatorBox) {
-      examCreatorBox.classList.toggle("hidden", !canCreateExam());
-    }
+    if (markAllPresentBtn) markAllPresentBtn.classList.toggle("hidden", !canToggleAttendance());
+    if (saveDailyAttendanceBtn) saveDailyAttendanceBtn.classList.toggle("hidden", !canToggleAttendance());
+    if (examCreatorBox) examCreatorBox.classList.toggle("hidden", !canCreateExam());
 
     const logsNavBtn = document.querySelector('.nav-btn[data-page="logs-page"]');
     const hasLogsAccess = canAccessLogsTab();
-    if (logsNavBtn) {
-      logsNavBtn.classList.toggle("hidden", !hasLogsAccess);
-    }
-    if (logsRestrictedBox) {
-      logsRestrictedBox.classList.toggle("hidden", hasLogsAccess);
-    }
-    if (logsContentBox) {
-      logsContentBox.classList.toggle("hidden", !hasLogsAccess);
-    }
+    if (logsNavBtn) logsNavBtn.classList.toggle("hidden", !hasLogsAccess);
+    if (logsRestrictedBox) logsRestrictedBox.classList.toggle("hidden", hasLogsAccess);
+    if (logsContentBox) logsContentBox.classList.toggle("hidden", !hasLogsAccess);
     if (!hasLogsAccess && document.getElementById("logs-page")?.classList.contains("active")) {
       activatePage("schedule-page", true);
     }
@@ -1773,9 +1611,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadOwnerDbStudents() {
     if (!isOwner() || !ownerDbStudentsList) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/api/students`, {
-        headers: authHeaders()
-      });
+      const res = await fetch(`${API_BASE_URL}/api/students`, { headers: authHeaders() });
       if (!res.ok) return;
       const data = await res.json();
       const list = Array.isArray(data.students) ? data.students : [];
@@ -1795,9 +1631,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadOwnerUsers() {
     if (!isOwner() || !ownerUsersRoleList) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/api/owner/users`, {
-        headers: authHeaders()
-      });
+      const res = await fetch(`${API_BASE_URL}/api/owner/users`, { headers: authHeaders() });
       if (!res.ok) return;
       const data = await res.json();
       const users = Array.isArray(data.users) ? data.users : [];
@@ -1875,20 +1709,15 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
-        headers: authHeaders()
-      });
+      const res = await fetch(`${API_BASE_URL}/api/auth/me`, { headers: authHeaders() });
       if (!res.ok) {
         saveAuthSession("", null);
         applyRolePermissionsUI();
         return;
       }
       const data = await res.json();
-      if (data && data.user) {
-        saveAuthSession(authToken, data.user);
-      } else {
-        saveAuthSession("", null);
-      }
+      if (data && data.user) saveAuthSession(authToken, data.user);
+      else saveAuthSession("", null);
     } catch (_) {
       saveAuthSession("", null);
     }
@@ -1911,9 +1740,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function closeModal(modalEl) {
     if (!modalEl) return;
     modalEl.classList.add("hidden");
-    if (modalEl === loginModal || modalEl === signupModal) {
-      modalEl.style.display = "none";
-    }
+    if (modalEl === loginModal || modalEl === signupModal) modalEl.style.display = "none";
   }
 
   openLoginBtn.addEventListener("click", () => {
@@ -1993,10 +1820,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   logoutBtn.addEventListener("click", async () => {
     try {
-      await fetch(`${API_BASE_URL}/api/auth/logout`, {
-        method: "POST",
-        headers: authHeaders()
-      });
+      await fetch(`${API_BASE_URL}/api/auth/logout`, { method: "POST", headers: authHeaders() });
     } catch (_) {}
     saveAuthSession("", null);
     applyRolePermissionsUI();
@@ -2016,12 +1840,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const res = await fetch(`${API_BASE_URL}/api/students`, {
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            seat_number,
-            full_name,
-            email: email || null,
-            is_present: true
-          })
+          body: JSON.stringify({ seat_number, full_name, email: email || null, is_present: true })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -2047,29 +1866,14 @@ document.addEventListener("DOMContentLoaded", () => {
         <strong>سؤال #${index}</strong>
         <button type="button" class="btn btn-secondary btn-sm remove-draft-q-btn">حذف السؤال</button>
       </div>
-
       <label>نص السؤال</label>
       <input type="text" class="input-field draft-q-text" placeholder="اكتب نص السؤال هنا..." required />
-
       <div class="cards-grid two-col">
-        <div>
-          <label>الاختيار 1</label>
-          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الأول" required />
-        </div>
-        <div>
-          <label>الاختيار 2</label>
-          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الثاني" required />
-        </div>
-        <div>
-          <label>الاختيار 3</label>
-          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الثالث (اختياري)" />
-        </div>
-        <div>
-          <label>الاختيار 4</label>
-          <input type="text" class="input-field draft-q-opt" placeholder="الاختيار الرابع (اختياري)" />
-        </div>
+        <div><label>الاختيار 1</label><input type="text" class="input-field draft-q-opt" placeholder="الاختيار الأول" required /></div>
+        <div><label>الاختيار 2</label><input type="text" class="input-field draft-q-opt" placeholder="الاختيار الثاني" required /></div>
+        <div><label>الاختيار 3</label><input type="text" class="input-field draft-q-opt" placeholder="الاختيار الثالث (اختياري)" /></div>
+        <div><label>الاختيار 4</label><input type="text" class="input-field draft-q-opt" placeholder="الاختيار الرابع (اختياري)" /></div>
       </div>
-
       <label>رقم الإجابة الصحيحة</label>
       <select class="input-field draft-q-correct" style="width: auto; margin-bottom: 0;">
         <option value="0">الاختيار 1</option>
@@ -2162,12 +1966,7 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
         const safeCorrectIndex = rawCorrectIndex >= 0 && rawCorrectIndex < options.length ? rawCorrectIndex : 0;
-
-        questionsPayload.push({
-          question_text: qText,
-          options,
-          correct_index: safeCorrectIndex
-        });
+        questionsPayload.push({ question_text: qText, options, correct_index: safeCorrectIndex });
       }
 
       if (questionsPayload.length === 0) {
@@ -2179,12 +1978,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const res = await fetch(`${API_BASE_URL}/api/exams`, {
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            subject,
-            title,
-            description: description || null,
-            questions: questionsPayload
-          })
+          body: JSON.stringify({ subject, title, description: description || null, questions: questionsPayload })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -2192,11 +1986,8 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
 
-        if (Array.isArray(data.exams)) {
-          examsData = data.exams;
-        } else if (data.exam) {
-          examsData.unshift(data.exam);
-        }
+        if (Array.isArray(data.exams)) examsData = data.exams;
+        else if (data.exam) examsData.unshift(data.exam);
 
         if (examTitleInput) examTitleInput.value = "";
         if (examDescriptionInput) examDescriptionInput.value = "";
@@ -2216,20 +2007,12 @@ document.addEventListener("DOMContentLoaded", () => {
     examsList.innerHTML = "";
 
     if (!isAuthenticated()) {
-      examsList.innerHTML = `
-        <div class="question-card">
-          <p class="muted">يجب تسجيل الدخول أو إنشاء حساب لعرض وحل الاختبارات.</p>
-        </div>
-      `;
+      examsList.innerHTML = `<div class="question-card"><p class="muted">يجب تسجيل الدخول أو إنشاء حساب لعرض وحل الاختبارات.</p></div>`;
       return;
     }
 
     if (!Array.isArray(examsData) || examsData.length === 0) {
-      examsList.innerHTML = `
-        <div class="question-card">
-          <p class="muted">لا توجد اختبارات منشورة حالياً.</p>
-        </div>
-      `;
+      examsList.innerHTML = `<div class="question-card"><p class="muted">لا توجد اختبارات منشورة حالياً.</p></div>`;
       return;
     }
 
@@ -2259,12 +2042,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
               return `
                 <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; cursor: pointer;">
-                  <input
-                    type="radio"
-                    name="exam_${escapeHTML(exam.id)}_q_${qIdx}"
-                    value="${oIdx}"
-                    ${isChecked ? "checked" : ""}
-                  />
+                  <input type="radio" name="exam_${escapeHTML(exam.id)}_q_${qIdx}" value="${oIdx}" ${isChecked ? "checked" : ""} />
                   <span>${escapeHTML(optText)}${escapeHTML(markerText)}</span>
                 </label>
               `;
@@ -2281,21 +2059,13 @@ document.addEventListener("DOMContentLoaded", () => {
         .join("");
 
       const resultBannerHTML = savedAttempt
-        ? `
-          <div class="reply-item teacher-reply" style="margin-top: 12px;">
-            <strong>نتيجتك: ${savedAttempt.score} من ${savedAttempt.total}</strong>
-          </div>
-        `
+        ? `<div class="reply-item teacher-reply" style="margin-top: 12px;"><strong>نتيجتك: ${savedAttempt.score} من ${savedAttempt.total}</strong></div>`
         : "";
 
       card.innerHTML = `
         <div class="question-meta">
           <span>المادة: <strong>${escapeHTML(exam.subject || "")}</strong> • بواسطة: ${escapeHTML(exam.created_by || "مدرس")}</span>
-          ${
-            canDeleteExam
-              ? `<button type="button" class="btn btn-secondary btn-sm delete-exam-btn" data-exam-id="${escapeHTML(exam.id)}">حذف الامتحان</button>`
-              : ""
-          }
+          ${canDeleteExam ? `<button type="button" class="btn btn-secondary btn-sm delete-exam-btn" data-exam-id="${escapeHTML(exam.id)}">حذف الامتحان</button>` : ""}
         </div>
         <h3 class="question-title">${escapeHTML(exam.title || "")}</h3>
         ${exam.description ? `<p class="question-body">${escapeHTML(exam.description)}</p>` : ""}
@@ -2365,16 +2135,10 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             const chosenIdx = Number(selected.value);
             answers[qIdx] = chosenIdx;
-            if (chosenIdx === Number(questions[qIdx].correct_index)) {
-              score += 1;
-            }
+            if (chosenIdx === Number(questions[qIdx].correct_index)) score += 1;
           }
 
-          examAttemptsById[exam.id] = {
-            score,
-            total: questions.length,
-            answers
-          };
+          examAttemptsById[exam.id] = { score, total: questions.length, answers };
           renderExams();
           showToast(`درجتك: ${score} من ${questions.length}`, "success");
 
@@ -2413,17 +2177,10 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    navButtons.forEach((b) => {
-      b.classList.toggle("active", b.dataset.page === targetId);
-    });
+    navButtons.forEach((b) => b.classList.toggle("active", b.dataset.page === targetId));
+    pages.forEach((page) => page.classList.toggle("active", page.id === targetId));
 
-    pages.forEach((page) => {
-      page.classList.toggle("active", page.id === targetId);
-    });
-
-    if (saveToStorage) {
-      localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, targetId);
-    }
+    if (saveToStorage) localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, targetId);
 
     if (targetId === "logs-page" && canAccessLogsTab()) {
       renderStudentsRolesPanelVisibility();
@@ -2451,12 +2208,8 @@ document.addEventListener("DOMContentLoaded", () => {
     pages[0]?.id;
 
   if (initialPageId) {
-    navButtons.forEach((b) => {
-      b.classList.toggle("active", b.dataset.page === initialPageId);
-    });
-    pages.forEach((page) => {
-      page.classList.toggle("active", page.id === initialPageId);
-    });
+    navButtons.forEach((b) => b.classList.toggle("active", b.dataset.page === initialPageId));
+    pages.forEach((page) => page.classList.toggle("active", page.id === initialPageId));
   }
 
   function applyTheme(theme) {
@@ -2486,7 +2239,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!info) return;
 
     const dynamicSlots = getTeacherSlotsFromScheduleTable(teacherKey);
-
     teacherModalTitle.textContent = `مواعيد الأستاذ/ة ${info.teacher}`;
     teacherModalSubject.textContent = `المادة: ${info.subject}`;
     teacherSlotsList.innerHTML = "";
@@ -2522,9 +2274,7 @@ document.addEventListener("DOMContentLoaded", () => {
   [teacherModal, loginModal, signupModal].forEach((modalEl) => {
     if (!modalEl) return;
     modalEl.addEventListener("click", (e) => {
-      if (e.target === modalEl) {
-        closeModal(modalEl);
-      }
+      if (e.target === modalEl) closeModal(modalEl);
     });
   });
 
@@ -2533,6 +2283,8 @@ document.addEventListener("DOMContentLoaded", () => {
       closeModal(teacherModal);
       closeModal(loginModal);
       closeModal(signupModal);
+      const examPlayerModal = document.getElementById("examPlayerModal");
+      if (examPlayerModal) closeModal(examPlayerModal);
     }
   });
 
@@ -2562,18 +2314,14 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function pushRoomUpdateToBackend(payload) {
-    if (!isAuthenticated() || !canControlRoom()) {
-      return;
-    }
+    if (!isAuthenticated() || !canControlRoom()) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/room`, {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload)
       });
-      if (res.ok) {
-        connectionBadge.textContent = "متصل بالسيرفر";
-      }
+      if (res.ok) connectionBadge.textContent = "متصل بالسيرفر";
     } catch (_) {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
     }
@@ -2623,10 +2371,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const filtered = studentsData.filter((student) => {
       if (!clean) return true;
-      return (
-        student.name.toLowerCase().includes(clean) ||
-        String(student.id).includes(clean)
-      );
+      return student.name.toLowerCase().includes(clean) || String(student.id).includes(clean);
     });
 
     if (filtered.length === 0) {
@@ -2644,7 +2389,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const numSpan = document.createElement("span");
       numSpan.className = "student-num";
       numSpan.textContent = `#${student.id}`;
-
       metaDiv.appendChild(numSpan);
 
       const nameDiv = document.createElement("div");
@@ -2682,18 +2426,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderMediaAttachmentHTML(imageData, audioData) {
     let html = "";
     if (imageData && String(imageData).startsWith("data:image/")) {
-      html += `
-        <div class="forum-media-block">
-          <img src="${imageData}" class="forum-media-image" alt="صورة مرفقة" loading="lazy" />
-        </div>
-      `;
+      html += `<div class="forum-media-block"><img src="${imageData}" class="forum-media-image" alt="صورة مرفقة" loading="lazy" /></div>`;
     }
     if (audioData && String(audioData).startsWith("data:audio/")) {
-      html += `
-        <div class="forum-media-block">
-          <audio src="${audioData}" class="forum-media-audio" controls preload="none"></audio>
-        </div>
-      `;
+      html += `<div class="forum-media-block"><audio src="${audioData}" class="forum-media-audio" controls preload="none"></audio></div>`;
     }
     return html;
   }
@@ -2704,20 +2440,12 @@ document.addEventListener("DOMContentLoaded", () => {
     questionsList.innerHTML = "";
 
     if (!isAuthenticated()) {
-      questionsList.innerHTML = `
-        <div class="question-card">
-          <p class="muted">يجب تسجيل الدخول أو إنشاء حساب لعرض أسئلة المنتدى والمشاركة فيها.</p>
-        </div>
-      `;
+      questionsList.innerHTML = `<div class="question-card"><p class="muted">يجب تسجيل الدخول أو إنشاء حساب لعرض أسئلة المنتدى والمشاركة فيها.</p></div>`;
       return;
     }
 
     if (list.length === 0) {
-      questionsList.innerHTML = `
-        <div class="question-card">
-          <p class="muted">لا توجد أسئلة في مادة «${escapeHTML(activeSubject)}» حتى الآن. كن أول من يسأل!</p>
-        </div>
-      `;
+      questionsList.innerHTML = `<div class="question-card"><p class="muted">لا توجد أسئلة في مادة «${escapeHTML(activeSubject)}» حتى الآن. كن أول من يسأل!</p></div>`;
       return;
     }
 
@@ -2734,11 +2462,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="reply-item ${r.isTeacher ? "teacher-reply" : ""}">
             <div class="reply-author" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
               <span>${escapeHTML(r.author)} ${r.isTeacher ? '<span class="teacher-badge">مدرس</span>' : ""}</span>
-              ${
-                userCanDelete
-                  ? `<button type="button" class="btn btn-secondary btn-sm delete-reply-btn" data-qindex="${qIndex}" data-rindex="${rIndex}" data-reply-id="${r.id ?? ""}">حذف</button>`
-                  : ""
-              }
+              ${userCanDelete ? `<button type="button" class="btn btn-secondary btn-sm delete-reply-btn" data-qindex="${qIndex}" data-rindex="${rIndex}" data-reply-id="${r.id ?? ""}">حذف</button>` : ""}
             </div>
             ${r.text ? `<div>${escapeHTML(r.text)}</div>` : ""}
             ${renderMediaAttachmentHTML(r.imageData, r.audioData)}
@@ -2751,23 +2475,13 @@ document.addEventListener("DOMContentLoaded", () => {
         ? `
           <form class="reply-form reply-form-rich" data-qindex="${qIndex}">
             <div class="reply-input-row">
-              <input
-                type="text"
-                class="input-field reply-text-input"
-                placeholder="اكتب ردك على السؤال (أو أرفق صورة / فويس)..."
-              />
+              <input type="text" class="input-field reply-text-input" placeholder="اكتب ردك على السؤال (أو أرفق صورة / فويس)..." />
               <button type="submit" class="btn btn-secondary">رد</button>
             </div>
             <div class="media-actions-row">
-              <label class="btn btn-secondary btn-sm media-file-label">
-                إرفاق صورة
-                <input type="file" accept="image/*" class="reply-image-input hidden" />
-              </label>
+              <label class="btn btn-secondary btn-sm media-file-label">إرفاق صورة<input type="file" accept="image/*" class="reply-image-input hidden" /></label>
               <button type="button" class="btn btn-secondary btn-sm reply-record-btn">تسجيل فويس</button>
-              <label class="btn btn-secondary btn-sm media-file-label">
-                ملف صوتي
-                <input type="file" accept="audio/*" class="reply-audio-file-input hidden" />
-              </label>
+              <label class="btn btn-secondary btn-sm media-file-label">ملف صوتي<input type="file" accept="audio/*" class="reply-audio-file-input hidden" /></label>
               <span class="record-status reply-record-status hidden"></span>
             </div>
             <div class="reply-previews-container"></div>
@@ -2778,11 +2492,7 @@ document.addEventListener("DOMContentLoaded", () => {
       card.innerHTML = `
         <div class="question-meta">
           <span>بواسطة: ${escapeHTML(q.author)}</span>
-          ${
-            userCanDelete
-              ? `<button type="button" class="btn btn-secondary btn-sm delete-question-btn" data-qindex="${qIndex}" data-question-id="${q.id ?? ""}">حذف</button>`
-              : ""
-          }
+          ${userCanDelete ? `<button type="button" class="btn btn-secondary btn-sm delete-question-btn" data-qindex="${qIndex}" data-question-id="${q.id ?? ""}">حذف</button>` : ""}
         </div>
         <h3 class="question-title">${escapeHTML(q.title)}</h3>
         ${q.body ? `<p class="question-body">${escapeHTML(q.body)}</p>` : ""}
@@ -2991,13 +2701,10 @@ document.addEventListener("DOMContentLoaded", () => {
           const author = currentUser.full_name;
           const isTeacher = true;
 
-          if (!Array.isArray(forumData[activeSubject])) {
-            forumData[activeSubject] = [];
-          }
-          if (!Array.isArray(forumData[activeSubject][qIndex].replies)) {
-            forumData[activeSubject][qIndex].replies = [];
-          }
+          if (!Array.isArray(forumData[activeSubject])) forumData[activeSubject] = [];
+          if (!Array.isArray(forumData[activeSubject][qIndex].replies)) forumData[activeSubject][qIndex].replies = [];
 
+          const backupReplies = [...forumData[activeSubject][qIndex].replies];
           forumData[activeSubject][qIndex].replies.push({
             author,
             isTeacher,
@@ -3027,9 +2734,15 @@ document.addEventListener("DOMContentLoaded", () => {
               renderQuestions();
               showToast("تم إضافة الرد بنجاح", "success");
             } else if (!res.ok) {
+              forumData[activeSubject][qIndex].replies = backupReplies;
+              renderQuestions();
               showToast(extractErrorMessage(data, "تعذر حفظ الرد"), "error");
             }
-          } catch (_) {}
+          } catch (_) {
+            forumData[activeSubject][qIndex].replies = backupReplies;
+            renderQuestions();
+            showToast("تعذر الاتصال بالسيرفر أثناء حفظ الرد", "error");
+          }
         });
       }
 
@@ -3071,9 +2784,8 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    if (!Array.isArray(forumData[activeSubject])) {
-      forumData[activeSubject] = [];
-    }
+    if (!Array.isArray(forumData[activeSubject])) forumData[activeSubject] = [];
+    const backupQuestions = [...forumData[activeSubject]];
 
     forumData[activeSubject].push({
       author,
@@ -3110,9 +2822,15 @@ document.addEventListener("DOMContentLoaded", () => {
         renderQuestions();
         showToast("تم نشر السؤال بنجاح", "success");
       } else if (!res.ok) {
+        forumData[activeSubject] = backupQuestions;
+        renderQuestions();
         showToast(extractErrorMessage(data, "تعذر حفظ السؤال"), "error");
       }
-    } catch (_) {}
+    } catch (_) {
+      forumData[activeSubject] = backupQuestions;
+      renderQuestions();
+      showToast("تعذر الاتصال بالسيرفر أثناء حفظ السؤال", "error");
+    }
   });
 
   async function syncWithBackend() {
@@ -3171,23 +2889,13 @@ document.addEventListener("DOMContentLoaded", () => {
         renderPeriodsSheetTable();
       }
 
-      if (Array.isArray(data.attendance_days)) {
-        attendanceDaysList = data.attendance_days;
-      }
+      if (Array.isArray(data.attendance_days)) attendanceDaysList = data.attendance_days;
 
       if (data.room) {
-        if (typeof data.room.temperature === "number") {
-          roomState.temperature = data.room.temperature;
-        }
-        if (typeof data.room.brightness === "number") {
-          roomState.brightness = data.room.brightness;
-        }
-        if (typeof data.room.attendance_count === "number") {
-          roomState.attendanceCount = data.room.attendance_count;
-        }
-        if (typeof data.room.total_students === "number") {
-          roomState.totalStudents = data.room.total_students;
-        }
+        if (typeof data.room.temperature === "number") roomState.temperature = data.room.temperature;
+        if (typeof data.room.brightness === "number") roomState.brightness = data.room.brightness;
+        if (typeof data.room.attendance_count === "number") roomState.attendanceCount = data.room.attendance_count;
+        if (typeof data.room.total_students === "number") roomState.totalStudents = data.room.total_students;
         if (data.room.fan_mode) {
           roomState.fanMode = data.room.fan_mode;
           roomState.fanOn = data.room.fan_mode === "on";
@@ -3215,13 +2923,8 @@ document.addEventListener("DOMContentLoaded", () => {
       updateAttendanceHeaderUI();
       renderAttendanceDaysDivs();
 
-      if (isNewDay && canToggleAttendance()) {
-        resetAllStudentsPresentForNewDay(todayStr);
-      }
-
-      if (canAccessLogsTab()) {
-        applyRolePermissionsUI();
-      }
+      if (isNewDay && canToggleAttendance()) resetAllStudentsPresentForNewDay(todayStr);
+      if (canAccessLogsTab()) applyRolePermissionsUI();
     } catch (_) {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
       renderAttendanceDaysDivs();
