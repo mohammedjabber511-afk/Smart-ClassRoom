@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import os
@@ -11,7 +12,8 @@ from sqlalchemy.orm import Session
 from database import AuthSession, User, get_db
 
 TOKEN_EXPIRE_HOURS = int(os.getenv("TOKEN_EXPIRE_HOURS", "72"))
-PBKDF2_ITERATIONS = 120_000
+PBKDF2_ITERATIONS = int(os.getenv("PBKDF2_ITERATIONS", "120000"))
+AUTH_DEBUG = os.getenv("AUTH_DEBUG", "1").strip().lower() in {"1", "true", "yes"}
 
 
 def hash_password(password: str) -> str:
@@ -25,19 +27,108 @@ def hash_password(password: str) -> str:
     return f"{salt}${digest}"
 
 
+def _verify_pbkdf2_variant(plain_password: str, stored: str) -> bool:
+    if stored.startswith("pbkdf2:"):
+        try:
+            header, salt, digest = stored.split("$", 2)
+            parts = header.split(":")
+            algo = parts[1] if len(parts) > 1 else "sha256"
+            iters = int(parts[2]) if len(parts) > 2 else PBKDF2_ITERATIONS
+            computed = hashlib.pbkdf2_hmac(
+                algo,
+                plain_password.encode("utf-8"),
+                salt.encode("utf-8"),
+                iters,
+            ).hex()
+            return hmac.compare_digest(computed, digest)
+        except Exception:
+            return False
+
+    if "$" in stored:
+        try:
+            salt, digest = stored.split("$", 1)
+            candidate_iters = (
+                PBKDF2_ITERATIONS,
+                100_000,
+                120_000,
+                260_000,
+                390_000,
+                600_000,
+                10_000,
+            )
+            seen: set[int] = set()
+            for iters in candidate_iters:
+                if iters in seen:
+                    continue
+                seen.add(iters)
+                computed = hashlib.pbkdf2_hmac(
+                    "sha256",
+                    plain_password.encode("utf-8"),
+                    salt.encode("utf-8"),
+                    iters,
+                ).hex()
+                if hmac.compare_digest(computed, digest):
+                    return True
+
+            try:
+                digest_bytes = base64.b64decode(digest + "=" * (-len(digest) % 4), validate=False)
+                computed_raw = hashlib.pbkdf2_hmac(
+                    "sha256",
+                    plain_password.encode("utf-8"),
+                    salt.encode("utf-8"),
+                    PBKDF2_ITERATIONS,
+                )
+                if hmac.compare_digest(computed_raw, digest_bytes):
+                    return True
+            except Exception:
+                pass
+        except Exception:
+            return False
+
+    return False
+
+
 def verify_password(plain_password: str, stored_hash: str) -> bool:
-    try:
-        salt, expected_digest = stored_hash.split("$", 1)
-    except ValueError:
+    if not stored_hash:
         return False
 
-    actual_digest = hashlib.pbkdf2_hmac(
-        "sha256",
-        plain_password.encode("utf-8"),
-        salt.encode("utf-8"),
-        PBKDF2_ITERATIONS,
-    ).hex()
-    return hmac.compare_digest(actual_digest, expected_digest)
+    stored = stored_hash.strip()
+
+    if _verify_pbkdf2_variant(plain_password, stored):
+        return True
+
+    if stored.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            import bcrypt  # type: ignore
+
+            return bcrypt.checkpw(plain_password.encode("utf-8"), stored.encode("utf-8"))
+        except Exception:
+            return False
+
+    if stored.startswith("scrypt:"):
+        try:
+            header, salt, digest = stored.split("$", 2)
+            _, n_s, r_s, p_s = header.split(":")
+            computed = hashlib.scrypt(
+                plain_password.encode("utf-8"),
+                salt=salt.encode("utf-8"),
+                n=int(n_s),
+                r=int(r_s),
+                p=int(p_s),
+            ).hex()
+            return hmac.compare_digest(computed, digest)
+        except Exception:
+            return False
+
+    sha_hex = hashlib.sha256(plain_password.encode("utf-8")).hexdigest()
+    if len(stored) == 64 and all(c in "0123456789abcdefABCDEF" for c in stored):
+        return hmac.compare_digest(sha_hex, stored.lower())
+
+    if AUTH_DEBUG:
+        prefix = stored.split("$", 1)[0][:18] if "$" in stored else stored[:12]
+        print(f"[AUTH] unrecognized hash format (has_sep={'$' in stored}, len={len(stored)}, prefix={prefix})")
+
+    return False
 
 
 def create_session_token(db: Session, user: User) -> AuthSession:
