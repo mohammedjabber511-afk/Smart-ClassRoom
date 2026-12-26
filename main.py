@@ -243,12 +243,26 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
-    try:
-        salt, digest = stored_hash.split("$", 1)
-    except ValueError:
+    if not stored_hash:
         return False
-    computed = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
-    return hmac.compare_digest(computed, digest)
+
+    if "$" in stored_hash:
+        try:
+            salt, digest = stored_hash.split("$", 1)
+            computed = hashlib.pbkdf2_hmac(
+                "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+            ).hex()
+            return hmac.compare_digest(computed, digest)
+        except Exception:
+            return False
+
+    # توافق مؤقت مع حسابات قديمة مخزنة بصيغة SHA-256 hex مباشرة
+    stored_clean = stored_hash.strip()
+    sha_hex = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    if len(stored_clean) == 64 and all(c in "0123456789abcdefABCDEF" for c in stored_clean):
+        return hmac.compare_digest(sha_hex, stored_clean.lower())
+
+    return False
 
 
 def create_access_token(user_id: int, role: str) -> str:
@@ -716,7 +730,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     email_clean = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email_clean).first()
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user:
+        print(f"[AUTH] login failed: user not found ({email_clean})")
+        raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
+    if not verify_password(payload.password, user.password_hash):
+        stored = user.password_hash or ""
+        print(f"[AUTH] login failed: bad password for {email_clean} (has_sep={'$' in stored}, len={len(stored)})")
         raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
 
     token = create_access_token(user.id, user.role)
