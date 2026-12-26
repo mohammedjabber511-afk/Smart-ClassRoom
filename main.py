@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+import base64
 import hashlib
 import hmac
 import json
@@ -35,6 +36,7 @@ elif DATABASE_URL.startswith("postgresql://") and "+psycopg2" not in DATABASE_UR
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
 AUTH_SECRET = os.getenv("AUTH_SECRET", "change-me-in-production")
+AUTH_DEBUG = os.getenv("AUTH_DEBUG", "1").strip().lower() in {"1", "true", "yes"}
 PERIOD_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8}
 MAX_ATTENDANCE_BATCH_RECORDS = 400
 
@@ -242,25 +244,78 @@ def hash_password(password: str) -> str:
     return f"{salt}${digest}"
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
-    if not stored_hash:
-        return False
-
-    if "$" in stored_hash:
+def _verify_pbkdf2_variant(password: str, stored: str) -> bool:
+    if stored.startswith("pbkdf2:"):
         try:
-            salt, digest = stored_hash.split("$", 1)
+            header, salt, digest = stored.split("$", 2)
+            parts = header.split(":")
+            algo = parts[1] if len(parts) > 1 else "sha256"
+            iters = int(parts[2]) if len(parts) > 2 else 100_000
             computed = hashlib.pbkdf2_hmac(
-                "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+                algo, password.encode("utf-8"), salt.encode("utf-8"), iters
             ).hex()
             return hmac.compare_digest(computed, digest)
         except Exception:
             return False
 
-    # توافق مؤقت مع حسابات قديمة مخزنة بصيغة SHA-256 hex مباشرة
-    stored_clean = stored_hash.strip()
+    if "$" in stored:
+        try:
+            salt, digest = stored.split("$", 1)
+            for iters in (100_000, 260_000, 600_000, 390_000, 10_000):
+                computed = hashlib.pbkdf2_hmac(
+                    "sha256", password.encode("utf-8"), salt.encode("utf-8"), iters
+                ).hex()
+                if hmac.compare_digest(computed, digest):
+                    return True
+            try:
+                digest_bytes = base64.b64decode(digest + "=" * (-len(digest) % 4), validate=False)
+                computed_raw = hashlib.pbkdf2_hmac(
+                    "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+                )
+                if hmac.compare_digest(computed_raw, digest_bytes):
+                    return True
+            except Exception:
+                pass
+        except Exception:
+            return False
+    return False
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash:
+        return False
+
+    stored = stored_hash.strip()
+
+    if _verify_pbkdf2_variant(password, stored):
+        return True
+
+    if stored.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            import bcrypt  # type: ignore
+
+            return bcrypt.checkpw(password.encode("utf-8"), stored.encode("utf-8"))
+        except Exception:
+            return False
+
+    if stored.startswith("scrypt:"):
+        try:
+            header, salt, digest = stored.split("$", 2)
+            _, n_s, r_s, p_s = header.split(":")
+            computed = hashlib.scrypt(
+                password.encode("utf-8"),
+                salt=salt.encode("utf-8"),
+                n=int(n_s),
+                r=int(r_s),
+                p=int(p_s),
+            ).hex()
+            return hmac.compare_digest(computed, digest)
+        except Exception:
+            return False
+
     sha_hex = hashlib.sha256(password.encode("utf-8")).hexdigest()
-    if len(stored_clean) == 64 and all(c in "0123456789abcdefABCDEF" for c in stored_clean):
-        return hmac.compare_digest(sha_hex, stored_clean.lower())
+    if len(stored) == 64 and all(c in "0123456789abcdefABCDEF" for c in stored):
+        return hmac.compare_digest(sha_hex, stored.lower())
 
     return False
 
@@ -748,11 +803,17 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     email_clean = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email_clean).first()
     if not user:
-        print(f"[AUTH] login failed: user not found ({email_clean})")
+        if AUTH_DEBUG:
+            print(f"[AUTH] login failed: user not found ({email_clean})")
         raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
     if not verify_password(payload.password, user.password_hash):
         stored = user.password_hash or ""
-        print(f"[AUTH] login failed: bad password for {email_clean} (has_sep={'$' in stored}, len={len(stored)})")
+        if AUTH_DEBUG:
+            prefix = stored.split("$", 1)[0][:18] if "$" in stored else stored[:12]
+            print(
+                f"[AUTH] login failed: bad password for {email_clean} "
+                f"(has_sep={'$' in stored}, len={len(stored)}, prefix={prefix})"
+            )
         raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
 
     token = create_access_token(user.id, user.role)
