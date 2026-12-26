@@ -24,6 +24,7 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     func,
+    inspect,
     text,
 )
 from sqlalchemy.exc import IntegrityError
@@ -232,6 +233,54 @@ class ActivityLog(Base):
 
 Base.metadata.create_all(bind=engine)
 
+
+def _sync_legacy_schema() -> None:
+    """
+    create_all() بيعمل الجداول الناقصة بس، ومش بيعدّل جدول موجود قبل كده.
+    الدالة دي بتوفّق الجداول القديمة مع الموديلات الحالية من غير ما تمسح أي بيانات:
+      1) تضيف أي عمود ناقص (زي forum_questions.created_at).
+      2) تشيل شرط NOT NULL من أي عمود قديم مش موجود في الموديلات (زي users.is_active).
+    """
+    if engine.dialect.name != "postgresql":
+        return
+
+    quote = engine.dialect.identifier_preparer.quote
+
+    with engine.begin() as conn:
+        inspector = inspect(conn)
+        existing_tables = set(inspector.get_table_names())
+
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables:
+                continue
+
+            db_columns = {c["name"]: c for c in inspector.get_columns(table.name)}
+            pk_columns = set(inspector.get_pk_constraint(table.name)["constrained_columns"])
+
+            for column in table.columns:
+                if column.name not in db_columns:
+                    column_type = column.type.compile(dialect=engine.dialect)
+                    conn.execute(text(
+                        f"ALTER TABLE {quote(table.name)} "
+                        f"ADD COLUMN IF NOT EXISTS {quote(column.name)} {column_type}"
+                    ))
+                    print(f"[MIGRATE] added column {table.name}.{column.name}")
+
+            for name, info in db_columns.items():
+                if name in table.columns.keys() or name in pk_columns:
+                    continue
+                if not info["nullable"] and info.get("default") is None:
+                    conn.execute(text(
+                        f"ALTER TABLE {quote(table.name)} ALTER COLUMN {quote(name)} DROP NOT NULL"
+                    ))
+                    print(f"[MIGRATE] dropped NOT NULL from {table.name}.{name}")
+
+
+try:
+    _sync_legacy_schema()
+except Exception as _migrate_exc:
+    print(f"[STARTUP] migration error: {type(_migrate_exc).__name__}: {_migrate_exc}")
+
 # =====================================================================
 # Auth & DB Helpers
 # =====================================================================
@@ -373,8 +422,10 @@ def _append_activity_log(actor: str, action: str, details: str = "", db: Optiona
     session = db or SessionLocal()
     try:
         session.add(ActivityLog(actor=actor, action=action, details=details))
-        if own_session:
-            session.commit()
+        session.commit()
+    except Exception as exc:
+        session.rollback()
+        print(f"[LOG] activity log skipped: {type(exc).__name__}: {exc}")
     finally:
         if own_session:
             session.close()
