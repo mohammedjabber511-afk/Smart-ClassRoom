@@ -1,130 +1,54 @@
+from datetime import date, datetime, timezone
+import hashlib
+import hmac
 import json
 import os
-import time
-from collections import defaultdict
-from datetime import date, datetime, timezone
-from pathlib import Path
-from typing import Literal, Optional
+import secrets
+from typing import Any, Literal, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy.orm import Session
-
-from auth import (
-    _extract_bearer_token,
-    create_session_token,
-    get_current_user,
-    get_optional_user,
-    hash_password,
-    require_roles,
-    verify_password,
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
 )
-from database import (
-    AuthSession,
-    DailyAttendance,
-    ForumQuestion,
-    ForumReply,
-    RoomState,
-    SessionLocal,
-    StudentRecord,
-    User,
-    get_db,
-    init_db,
-)
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
-app = FastAPI(title="Smart Classroom API", version="3.8.0")
+# =====================================================================
+# Configuration
+# =====================================================================
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./smart_classroom.db")
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv(
-        "ALLOWED_ORIGINS",
-        "https://mohammedjabber511-afk.github.io,http://localhost:5500,http://127.0.0.1:5500",
-    ).split(",")
-    if origin.strip()
+AUTH_SECRET = os.getenv("AUTH_SECRET", "change-me-in-production")
+PERIOD_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8}
+MAX_ATTENDANCE_BATCH_RECORDS = 400
+
+DEFAULT_ORIGINS = [
+    "https://mohammedjabber511-afk.github.io",
+    "http://localhost:3000",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
 ]
+env_origins = [
+    o.strip().rstrip("/")
+    for o in os.getenv("ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+]
+ALLOWED_ORIGINS = list(dict.fromkeys(DEFAULT_ORIGINS + env_origins))
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# --- Cybersecurity: Rate Limiting & Security Headers ---
-rate_limit_store: dict[str, list[float]] = defaultdict(list)
-HARDWARE_SECRET_KEY = os.getenv("HARDWARE_SECRET_KEY", "SMART_CLASS_ESP32_SECRET_2026")
-
-
-def check_rate_limit(bucket_key: str, limit: int = 60, window_seconds: int = 60) -> bool:
-    now = time.time()
-    timestamps = [t for t in rate_limit_store[bucket_key] if now - t < window_seconds]
-    if len(timestamps) >= limit:
-        rate_limit_store[bucket_key] = timestamps
-        return False
-    timestamps.append(now)
-    rate_limit_store[bucket_key] = timestamps
-    return True
-
-
-def get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
-
-
-@app.middleware("http")
-async def security_middleware(request: Request, call_next):
-    if request.method != "OPTIONS":
-        client_ip = get_client_ip(request)
-        path = request.url.path
-
-        if path in {"/api/auth/login", "/api/auth/register"}:
-            if not check_rate_limit(f"auth:{client_ip}", limit=8, window_seconds=60):
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "محاولات كثيرة جداً. يرجى الانتظار دقيقة ثم المحاولة مرة أخرى."},
-                )
-        else:
-            if not check_rate_limit(f"api:{client_ip}", limit=120, window_seconds=60):
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "تم تجاوز الحد المسموح من الطلبات."},
-                )
-
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "geolocation=(), camera=()"
-    return response
-
-
-BASE_DIR = Path(__file__).parent
-LEGACY_JSON_PATH = BASE_DIR / "classroom_data.json"
-EXAMS_JSON_PATH = BASE_DIR / "exams_data.json"
-GRADES_JSON_PATH = BASE_DIR / "grades_data.json"
-LOGS_CONFIG_PATH = BASE_DIR / "logs_config.json"
-ACTIVITY_LOGS_PATH = BASE_DIR / "activity_logs.json"
-
-RoleType = Literal["owner", "admin", "teacher", "student"]
-
-MAX_MEDIA_DATA_LENGTH = 4_500_000
-
-PERIOD_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8]
-
-DEFAULT_TEACHER_VISIBLE_SUBTABS = {
-    "attendance": False,
-    "exams_store": True,
-    "students_roles": False,
-    "activity": False,
-}
-
-DEFAULT_SUBJECT_NAMES = [
+DEFAULT_SUBJECTS = [
     "لغة عربية",
     "لغة إنجليزية",
     "علوم متكاملة",
@@ -139,7 +63,7 @@ DEFAULT_SUBJECT_NAMES = [
     "أنشطة",
 ]
 
-DEFAULT_ROSTER_STUDENTS = [
+DEFAULT_STUDENTS = [
     (1, "ابراهيم روماني خليفه غبريال ميخائيل"),
     (2, "ادم كريم محمد اسماعيل محمد"),
     (3, "احمد ربيعي خلف فتحي حماد"),
@@ -176,94 +100,489 @@ DEFAULT_ROSTER_STUDENTS = [
     (34, "يوسف محسن شعبان محمد"),
 ]
 
-BOOTSTRAP_OWNER_EMAIL = os.getenv("BOOTSTRAP_OWNER_EMAIL", "temp.owner@smartclassroom.com")
-BOOTSTRAP_OWNER_PASSWORD = os.getenv("BOOTSTRAP_OWNER_PASSWORD", "TempOwner#2026")
+engine_kwargs: dict[str, Any] = {"pool_pre_ping": True}
+if DATABASE_URL.startswith("sqlite"):
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+# =====================================================================
+# Database Models
+# =====================================================================
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    full_name = Column(String(150), nullable=False)
+    email = Column(String(200), unique=True, index=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(32), default="student", nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class StudentRecord(Base):
+    __tablename__ = "students"
+    id = Column(Integer, primary_key=True, index=True)
+    seat_number = Column(Integer, unique=True, index=True, nullable=False)
+    full_name = Column(String(200), nullable=False)
+    email = Column(String(200), nullable=True)
+    is_present = Column(Boolean, default=True, nullable=False)
+
+
+class DailyAttendance(Base):
+    __tablename__ = "daily_attendance"
+    __table_args__ = (
+        UniqueConstraint("attendance_date", "seat_number", "period_number", name="uq_day_seat_period"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    attendance_date = Column(Date, index=True, nullable=False)
+    seat_number = Column(Integer, index=True, nullable=False)
+    period_number = Column(Integer, default=1, nullable=False)
+    is_present = Column(Boolean, default=True, nullable=False)
+    updated_by = Column(String(150), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class RoomState(Base):
+    __tablename__ = "room_state"
+    id = Column(Integer, primary_key=True, index=True)
+    temperature = Column(Integer, default=26, nullable=False)
+    brightness = Column(Integer, default=320, nullable=False)
+    attendance_count = Column(Integer, default=34, nullable=False)
+    total_students = Column(Integer, default=34, nullable=False)
+    fan_mode = Column(String(16), default="auto", nullable=False)
+    light_mode = Column(String(16), default="auto", nullable=False)
+
+
+class ForumQuestion(Base):
+    __tablename__ = "forum_questions"
+    id = Column(Integer, primary_key=True, index=True)
+    subject = Column(String(100), index=True, nullable=False)
+    author = Column(String(150), nullable=False)
+    title = Column(String(250), nullable=False)
+    body = Column(Text, default="", nullable=False)
+    image_data = Column(Text, nullable=True)
+    audio_data = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class ForumReply(Base):
+    __tablename__ = "forum_replies"
+    id = Column(Integer, primary_key=True, index=True)
+    question_id = Column(Integer, ForeignKey("forum_questions.id", ondelete="CASCADE"), nullable=False)
+    author = Column(String(150), nullable=False)
+    is_teacher = Column(Boolean, default=False, nullable=False)
+    text = Column(Text, default="", nullable=False)
+    image_data = Column(Text, nullable=True)
+    audio_data = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class Exam(Base):
+    __tablename__ = "exams"
+    id = Column(Integer, primary_key=True, index=True)
+    subject = Column(String(100), index=True, nullable=False)
+    title = Column(String(250), nullable=False)
+    description = Column(Text, nullable=True)
+    questions_json = Column(Text, nullable=False)
+    created_by = Column(String(150), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class GradeRecord(Base):
+    __tablename__ = "grades"
+    id = Column(Integer, primary_key=True, index=True)
+    exam_id = Column(Integer, nullable=False)
+    exam_title = Column(String(250), nullable=False)
+    subject = Column(String(100), nullable=False)
+    student_name = Column(String(150), nullable=False)
+    score = Column(Integer, nullable=False)
+    total = Column(Integer, nullable=False)
+    submitted_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+    key = Column(String(100), primary_key=True)
+    value_json = Column(Text, nullable=False)
+
+
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    actor = Column(String(150), nullable=False)
+    action = Column(String(150), nullable=False)
+    details = Column(Text, default="", nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+Base.metadata.create_all(bind=engine)
+
+# =====================================================================
+# Auth & DB Helpers
+# =====================================================================
+security = HTTPBearer(auto_error=False)
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"{salt}${digest}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt, digest = stored_hash.split("$", 1)
+    except ValueError:
+        return False
+    computed = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return hmac.compare_digest(computed, digest)
+
+
+def create_access_token(user_id: int, role: str) -> str:
+    exp = int(datetime.now(timezone.utc).timestamp()) + 60 * 60 * 24 * 7
+    payload = json.dumps({"sub": user_id, "role": role, "exp": exp}, separators=(",", ":")).encode("utf-8")
+    sig = hmac.new(AUTH_SECRET.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return f"{payload.hex()}.{sig}"
+
+
+def decode_access_token(token: str) -> Optional[dict[str, Any]]:
+    try:
+        payload_hex, sig = token.split(".", 1)
+        payload_bytes = bytes.fromhex(payload_hex)
+        expected_sig = hmac.new(AUTH_SECRET.encode("utf-8"), payload_bytes, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        data = json.loads(payload_bytes.decode("utf-8"))
+        if int(data.get("exp", 0)) < int(datetime.now(timezone.utc).timestamp()):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: Session = Depends(get_db),
+) -> User:
+    if not credentials or not credentials.credentials:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="يجب تسجيل الدخول")
+    claims = decode_access_token(credentials.credentials)
+    if not claims:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="الجلسة غير صالحة أو منتهية")
+    user = db.query(User).filter(User.id == int(claims["sub"])).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="المستخدم غير موجود")
+    return user
+
+
+def require_roles(*allowed_roles: str):
+    allowed = {r.lower() for r in allowed_roles}
+
+    def dependency(current_user: User = Depends(get_current_user)) -> User:
+        if (current_user.role or "").lower() not in allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="لا تملك صلاحية تنفيذ هذا الإجراء")
+        return current_user
+
+    return dependency
+
+
+def serialize_user(user: User) -> dict[str, Any]:
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+    }
+
+
+def _append_activity_log(actor: str, action: str, details: str = "", db: Optional[Session] = None) -> None:
+    own_session = db is None
+    session = db or SessionLocal()
+    try:
+        session.add(ActivityLog(actor=actor, action=action, details=details))
+        if own_session:
+            session.commit()
+    finally:
+        if own_session:
+            session.close()
+
+
+def _get_teacher_visible_subtabs(db: Session) -> dict[str, bool]:
+    default_map = {
+        "attendance": False,
+        "exams_store": True,
+        "students_roles": False,
+        "activity": False,
+    }
+    row = db.query(AppSetting).filter(AppSetting.key == "teacher_visible_subtabs").first()
+    if not row:
+        return default_map
+    try:
+        parsed = json.loads(row.value_json)
+        if isinstance(parsed, dict):
+            return {**default_map, **{k: bool(v) for k, v in parsed.items() if k in default_map}}
+    except Exception:
+        pass
+    return default_map
+
+
+def ensure_seed_data(db: Session) -> None:
+    existing_seats = {r[0] for r in db.query(StudentRecord.seat_number).all()}
+    for seat_num, name in DEFAULT_STUDENTS:
+        if seat_num not in existing_seats:
+            db.add(StudentRecord(seat_number=seat_num, full_name=name, is_present=True))
+
+    room = db.query(RoomState).first()
+    if not room:
+        room = RoomState(
+            temperature=26,
+            brightness=320,
+            attendance_count=len(DEFAULT_STUDENTS),
+            total_students=len(DEFAULT_STUDENTS),
+            fan_mode="auto",
+            light_mode="auto",
+        )
+        db.add(room)
+
+    if not db.query(AppSetting).filter(AppSetting.key == "teacher_visible_subtabs").first():
+        db.add(
+            AppSetting(
+                key="teacher_visible_subtabs",
+                value_json=json.dumps({"attendance": False, "exams_store": True, "students_roles": False, "activity": False}),
+            )
+        )
+
+    db.commit()
+
+
+with SessionLocal() as _seed_db:
+    ensure_seed_data(_seed_db)
+
+
+def recalculate_room_attendance(db: Session, target_date: date) -> RoomState:
+    ensure_seed_data(db)
+    room = db.query(RoomState).first()
+    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
+    total = len(students)
+
+    rows = db.query(DailyAttendance).filter(DailyAttendance.attendance_date == target_date).all()
+    grid: dict[int, dict[int, bool]] = {p: {st.seat_number: True for st in students} for p in PERIOD_NUMBERS}
+    for r in rows:
+        p = int(r.period_number or 1)
+        if p in grid:
+            grid[p][r.seat_number] = bool(r.is_present)
+
+    present_students = 0
+    for st in students:
+        statuses = [grid[p].get(st.seat_number, True) for p in PERIOD_NUMBERS]
+        if all(statuses):
+            present_students += 1
+
+    room.total_students = total
+    room.attendance_count = present_students
+    return room
+
+
+def _build_period_summary(students: list[StudentRecord], period_rows: list[DailyAttendance]) -> dict[str, Any]:
+    present_map = {st.seat_number: True for st in students}
+    for r in period_rows:
+        present_map[r.seat_number] = bool(r.is_present)
+
+    absent_students = []
+    present_count = 0
+    for st in students:
+        if present_map.get(st.seat_number, True):
+            present_count += 1
+        else:
+            absent_students.append({"seat_number": st.seat_number, "full_name": st.full_name})
+
+    return {
+        "total_students": len(students),
+        "present_count": present_count,
+        "absent_count": len(absent_students),
+        "absent_students": absent_students,
+    }
+
+
+def _build_daily_attendance_payload(db: Session, target_date: date, period_number: int = 1) -> dict[str, Any]:
+    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
+    rows = db.query(DailyAttendance).filter(DailyAttendance.attendance_date == target_date).all()
+
+    by_period: dict[int, list[DailyAttendance]] = {p: [] for p in PERIOD_NUMBERS}
+    for r in rows:
+        by_period.setdefault(int(r.period_number or 1), []).append(r)
+
+    periods_payload = {
+        str(p): _build_period_summary(students, by_period.get(p, []))
+        for p in PERIOD_NUMBERS
+    }
+
+    p_clean = period_number if period_number in PERIOD_NUMBERS else 1
+    p_rows = by_period.get(p_clean, [])
+    p_map = {r.seat_number: bool(r.is_present) for r in p_rows}
+    students_attendance = [
+        {
+            "seat_number": st.seat_number,
+            "full_name": st.full_name,
+            "is_present": p_map.get(st.seat_number, True),
+        }
+        for st in students
+    ]
+
+    return {
+        "date": target_date.isoformat(),
+        "period_number": p_clean,
+        "periods_attendance": periods_payload,
+        "students_attendance": students_attendance,
+    }
+
+
+def _build_attendance_days_history(db: Session) -> list[dict[str, Any]]:
+    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
+    all_rows = db.query(DailyAttendance).order_by(DailyAttendance.attendance_date.desc()).all()
+
+    by_date: dict[date, list[DailyAttendance]] = {}
+    for r in all_rows:
+        by_date.setdefault(r.attendance_date, []).append(r)
+
+    history = []
+    for d_key in sorted(by_date.keys(), reverse=True):
+        rows = by_date[d_key]
+        by_period: dict[int, dict[int, bool]] = {p: {st.seat_number: True for st in students} for p in PERIOD_NUMBERS}
+        for r in rows:
+            p = int(r.period_number or 1)
+            if p in by_period:
+                by_period[p][r.seat_number] = bool(r.is_present)
+
+        absent_by_seat: dict[int, dict[str, Any]] = {}
+        escaped_by_seat: dict[int, dict[str, Any]] = {}
+
+        for st in students:
+            was_present_before = False
+            for p in sorted(PERIOD_NUMBERS):
+                is_present = by_period[p].get(st.seat_number, True)
+                if is_present:
+                    was_present_before = True
+                elif was_present_before:
+                    entry = escaped_by_seat.setdefault(
+                        st.seat_number, {"seat_number": st.seat_number, "full_name": st.full_name, "periods": []}
+                    )
+                    entry["periods"].append(p)
+                else:
+                    entry = absent_by_seat.setdefault(
+                        st.seat_number, {"seat_number": st.seat_number, "full_name": st.full_name, "periods": []}
+                    )
+                    entry["periods"].append(p)
+
+        absent_students = sorted(absent_by_seat.values(), key=lambda x: x["seat_number"])
+        escaped_students = sorted(escaped_by_seat.values(), key=lambda x: x["seat_number"])
+
+        history.append(
+            {
+                "date": d_key.isoformat(),
+                "total_students": len(students),
+                "absent_count": len(absent_students),
+                "escaped_count": len(escaped_students),
+                "absent_names": [x["full_name"] for x in absent_students],
+                "escaped_names": [x["full_name"] for x in escaped_students],
+                "absent_students": absent_students,
+                "escaped_students": escaped_students,
+            }
+        )
+    return history
+
+
+def _build_forum_payload(db: Session) -> dict[str, list[dict[str, Any]]]:
+    data: dict[str, list[dict[str, Any]]] = {subj: [] for subj in DEFAULT_SUBJECTS}
+    questions = db.query(ForumQuestion).order_by(ForumQuestion.id.asc()).all()
+    replies_by_q: dict[int, list[ForumReply]] = {}
+    for rep in db.query(ForumReply).order_by(ForumReply.id.asc()).all():
+        replies_by_q.setdefault(rep.question_id, []).append(rep)
+
+    for q in questions:
+        bucket = data.setdefault(q.subject, [])
+        bucket.append(
+            {
+                "id": q.id,
+                "author": q.author,
+                "title": q.title,
+                "body": q.body,
+                "imageData": q.image_data,
+                "audioData": q.audio_data,
+                "replies": [
+                    {
+                        "id": r.id,
+                        "author": r.author,
+                        "isTeacher": bool(r.is_teacher),
+                        "text": r.text,
+                        "imageData": r.image_data,
+                        "audioData": r.audio_data,
+                    }
+                    for r in replies_by_q.get(q.id, [])
+                ],
+            }
+        )
+    return data
+
+
+def _build_exams_payload(db: Session) -> list[dict[str, Any]]:
+    exams = db.query(Exam).order_by(Exam.id.desc()).all()
+    result = []
+    for ex in exams:
+        try:
+            questions = json.loads(ex.questions_json)
+        except Exception:
+            questions = []
+        result.append(
+            {
+                "id": ex.id,
+                "subject": ex.subject,
+                "title": ex.title,
+                "description": ex.description,
+                "questions": questions,
+                "created_by": ex.created_by,
+                "created_at": ex.created_at.isoformat() if ex.created_at else None,
+            }
+        )
+    return result
+
+
+# =====================================================================
+# Schemas
+# =====================================================================
+class RegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=150)
+    email: str = Field(..., min_length=4, max_length=200)
+    password: str = Field(..., min_length=4, max_length=200)
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(..., min_length=1, max_length=128)
-
-
-class RegisterRequest(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
-    email: EmailStr
-    password: str = Field(..., min_length=6, max_length=128)
+    email: str
+    password: str
 
 
 class RoleUpdateRequest(BaseModel):
-    role: RoleType
-    subject: Optional[str] = Field(default=None, max_length=100)
+    role: Literal["student", "teacher", "admin", "owner"]
 
 
-class RoomUpdate(BaseModel):
-    temperature: Optional[int] = Field(default=None, ge=-20, le=80)
-    brightness: Optional[int] = Field(default=None, ge=0, le=10000)
-    attendance_count: Optional[int] = Field(default=None, ge=0, le=100)
-    fan_mode: Optional[str] = None
-    light_mode: Optional[str] = None
-
-
-class QuestionCreate(BaseModel):
-    subject: str = Field(..., min_length=1, max_length=100)
-    author: Optional[str] = Field(default=None, max_length=120)
-    title: str = Field(..., min_length=1, max_length=255)
-    body: Optional[str] = Field(default="", max_length=5000)
-    image_data: Optional[str] = None
-    audio_data: Optional[str] = None
-
-
-class ReplyCreate(BaseModel):
-    subject: str = Field(..., min_length=1, max_length=100)
-    question_index: int = Field(..., ge=0)
-    author: Optional[str] = Field(default=None, max_length=120)
-    is_teacher: Optional[bool] = None
-    text: Optional[str] = Field(default="", max_length=5000)
-    image_data: Optional[str] = None
-    audio_data: Optional[str] = None
-
-
-class ExamQuestionInput(BaseModel):
-    question_text: str = Field(..., min_length=1, max_length=1000)
-    options: list[str] = Field(..., min_length=2, max_length=6)
-    correct_index: int = Field(default=0, ge=0)
-    explanation: Optional[str] = Field(default="", max_length=2000)
-
-
-class ExamCreateRequest(BaseModel):
-    subject: str = Field(..., min_length=1, max_length=100)
-    title: str = Field(..., min_length=1, max_length=200)
-    description: Optional[str] = Field(default="", max_length=1000)
-    duration_minutes: int = Field(default=30, ge=1, le=600)
-    questions: list[ExamQuestionInput] = Field(..., min_length=1, max_length=50)
-
-
-class GradeSubmitRequest(BaseModel):
-    exam_id: int
-    exam_title: str = Field(..., min_length=1, max_length=200)
-    subject: str = Field(..., min_length=1, max_length=100)
-    student_name: Optional[str] = Field(default=None, max_length=150)
-    score: int = Field(..., ge=0)
-    total: int = Field(..., ge=1)
-
-
-class LogsSubtabsUpdateRequest(BaseModel):
-    teacher_visible: dict[str, bool]
-
-
-class StudentCreate(BaseModel):
+class StudentCreateRequest(BaseModel):
     seat_number: int = Field(..., ge=1)
-    full_name: str = Field(..., min_length=2, max_length=150)
-    email: Optional[str] = Field(default=None, max_length=150)
+    full_name: str = Field(..., min_length=2, max_length=200)
+    email: Optional[str] = None
     is_present: bool = True
 
 
-class AttendanceUpdateRequest(BaseModel):
-    is_present: bool
-    period_number: Optional[int] = Field(default=None, ge=1, le=8)
-
-
-class DailyAttendanceItemUpdate(BaseModel):
+class AttendanceRecordItem(BaseModel):
     seat_number: int = Field(..., ge=1)
     period_number: int = Field(default=1, ge=1, le=8)
     is_present: bool
@@ -271,704 +590,140 @@ class DailyAttendanceItemUpdate(BaseModel):
 
 class DailyAttendanceBatchUpdate(BaseModel):
     attendance_date: date
-    period_number: Optional[int] = Field(default=None, ge=1, le=8)
-    records: list[DailyAttendanceItemUpdate] = Field(..., min_length=1)
-
-
-def _load_json_list(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
-
-
-def _save_json_list(path: Path, items: list[dict]):
-    path.write_text(
-        json.dumps(items, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-
-def _load_exams_list() -> list[dict]:
-    return _load_json_list(EXAMS_JSON_PATH)
-
-
-def _save_exams_list(exams_list: list[dict]):
-    _save_json_list(EXAMS_JSON_PATH, exams_list)
-
-
-def _load_grades_list() -> list[dict]:
-    return _load_json_list(GRADES_JSON_PATH)
-
-
-def _save_grades_list(grades_list: list[dict]):
-    _save_json_list(GRADES_JSON_PATH, grades_list)
-
-
-def _load_teacher_visible_subtabs() -> dict[str, bool]:
-    merged = dict(DEFAULT_TEACHER_VISIBLE_SUBTABS)
-    if not LOGS_CONFIG_PATH.exists():
-        return merged
-    try:
-        raw = json.loads(LOGS_CONFIG_PATH.read_text(encoding="utf-8"))
-        tv = raw.get("teacher_visible", raw) if isinstance(raw, dict) else {}
-        for key in DEFAULT_TEACHER_VISIBLE_SUBTABS:
-            if key in tv:
-                merged[key] = bool(tv[key])
-    except Exception:
-        pass
-    return merged
-
-
-def _save_teacher_visible_subtabs(teacher_visible: dict[str, bool]) -> dict[str, bool]:
-    clean = {
-        key: bool(teacher_visible.get(key, DEFAULT_TEACHER_VISIBLE_SUBTABS[key]))
-        for key in DEFAULT_TEACHER_VISIBLE_SUBTABS
-    }
-    LOGS_CONFIG_PATH.write_text(
-        json.dumps({"teacher_visible": clean}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return clean
-
-
-def _load_activity_logs() -> list[dict]:
-    return _load_json_list(ACTIVITY_LOGS_PATH)
-
-
-def _append_activity_log(actor: str, action: str, details: str):
-    logs = _load_activity_logs()
-    next_id = max([int(item.get("id", 0)) for item in logs], default=0) + 1
-    logs.insert(
-        0,
-        {
-            "id": next_id,
-            "actor": actor,
-            "action": action,
-            "details": details,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        },
-    )
-    _save_json_list(ACTIVITY_LOGS_PATH, logs[:300])
-
-
-def _validate_media_data(value: Optional[str], expected_prefix: str, label: str) -> Optional[str]:
-    if not value:
-        return None
-    cleaned = value.strip()
-    if not cleaned:
-        return None
-    if not cleaned.startswith(expected_prefix):
-        raise HTTPException(status_code=400, detail=f"صيغة {label} غير مدعومة")
-    if len(cleaned) > MAX_MEDIA_DATA_LENGTH:
-        raise HTTPException(status_code=400, detail=f"حجم {label} كبير جداً")
-    return cleaned
-
-
-def serialize_user(user: User) -> dict:
-    return {
-        "id": user.id,
-        "full_name": user.full_name,
-        "email": user.email,
-        "role": user.role,
-        "subject": user.subject,
-    }
-
-
-def ensure_temp_owner(db: Session):
-    existing_owner = db.query(User).filter(User.role == "owner").first()
-    if existing_owner:
-        return
-
-    normalized_email = BOOTSTRAP_OWNER_EMAIL.strip().lower()
-    existing_user = db.query(User).filter(User.email == normalized_email).first()
-    if existing_user:
-        existing_user.role = "owner"
-        existing_user.is_active = True
-        db.commit()
-        return
-
-    temp_owner = User(
-        full_name="Temporary Owner",
-        email=normalized_email,
-        password_hash=hash_password(BOOTSTRAP_OWNER_PASSWORD),
-        role="owner",
-        subject=None,
-        is_active=True,
-    )
-    db.add(temp_owner)
-    db.commit()
-
-
-def ensure_default_roster(db: Session):
-    existing_students = {
-        row.seat_number: row for row in db.query(StudentRecord).all()
-    }
-    changed = False
-    for seat_num, student_name in DEFAULT_ROSTER_STUDENTS:
-        if seat_num not in existing_students:
-            db.add(
-                StudentRecord(
-                    seat_number=seat_num,
-                    full_name=student_name,
-                    email=None,
-                    is_present=True,
-                )
-            )
-            changed = True
-        elif seat_num == 32 and existing_students[seat_num].full_name != student_name:
-            existing_students[seat_num].full_name = student_name
-            changed = True
-    if changed:
-        db.commit()
-
-
-def recalculate_room_attendance(db: Session, target_date: Optional[date] = None) -> RoomState:
-    room = db.query(RoomState).first()
-    roster_students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
-    total_count = max(len(roster_students), len(DEFAULT_ROSTER_STUDENTS))
-
-    check_date = target_date or datetime.now(timezone.utc).date()
-    daily_rows = (
-        db.query(DailyAttendance)
-        .filter(DailyAttendance.attendance_date == check_date)
-        .all()
-    )
-    if daily_rows:
-        absent_seats_any_period = {
-            row.seat_number for row in daily_rows if not row.is_present
-        }
-        present_count = sum(
-            1
-            for s in roster_students
-            if s.seat_number not in absent_seats_any_period
-        )
-    else:
-        present_count = sum(1 for s in roster_students if s.is_present)
-
-    if not room:
-        room = RoomState(
-            temperature=24,
-            brightness=80,
-            attendance_count=present_count,
-            total_students=total_count,
-            fan_mode="auto",
-            light_mode="auto",
-        )
-        db.add(room)
-    else:
-        room.attendance_count = present_count
-        room.total_students = total_count
-
-    return room
-
-
-def seed_initial_data():
-    init_db()
-    db = SessionLocal()
-    try:
-        ensure_temp_owner(db)
-        ensure_default_roster(db)
-
-        legacy_data = {}
-        if LEGACY_JSON_PATH.exists():
-            try:
-                legacy_data = json.loads(LEGACY_JSON_PATH.read_text(encoding="utf-8"))
-            except Exception:
-                legacy_data = {}
-
-        room_info = legacy_data.get("room", {})
-        default_temp = room_info.get("temperature", 24)
-        default_brightness = room_info.get("brightness", 80)
-        default_fan = room_info.get("fan_mode", "auto")
-        default_light = room_info.get("light_mode", "auto")
-
-        present_count = sum(1 for s in db.query(StudentRecord).all() if s.is_present)
-        default_total = max(len(DEFAULT_ROSTER_STUDENTS), room_info.get("total_students", 34))
-
-        existing_room = db.query(RoomState).first()
-        if not existing_room:
-            db.add(
-                RoomState(
-                    temperature=default_temp,
-                    brightness=default_brightness,
-                    attendance_count=present_count,
-                    total_students=default_total,
-                    fan_mode=default_fan,
-                    light_mode=default_light,
-                )
-            )
-        else:
-            existing_room.attendance_count = present_count
-            existing_room.total_students = default_total
-
-        if not db.query(ForumQuestion).first():
-            legacy_forum = legacy_data.get("forum", {})
-            for subj, questions_list in legacy_forum.items():
-                if isinstance(questions_list, list):
-                    for q in questions_list:
-                        new_q = ForumQuestion(
-                            subject=subj,
-                            author=q.get("author", "طالب"),
-                            title=q.get("title", "سؤال"),
-                            body=q.get("body", ""),
-                            image_data=q.get("imageData"),
-                            audio_data=q.get("audioData"),
-                        )
-                        db.add(new_q)
-                        db.flush()
-
-                        for r in q.get("replies", []):
-                            db.add(
-                                ForumReply(
-                                    question_id=new_q.id,
-                                    author=r.get("author", "مستخدم"),
-                                    is_teacher=bool(r.get("isTeacher", False)),
-                                    text=r.get("text", ""),
-                                    image_data=r.get("imageData"),
-                                    audio_data=r.get("audioData"),
-                                )
-                            )
-
-        db.commit()
-    finally:
-        db.close()
-
-
-@app.on_event("startup")
-def on_startup():
-    seed_initial_data()
-
-
-def serialize_forum_question(q: ForumQuestion) -> dict:
-    return {
-        "id": q.id,
-        "author": q.author,
-        "title": q.title,
-        "body": q.body,
-        "imageData": q.image_data,
-        "audioData": q.audio_data,
-        "replies": [
-            {
-                "id": r.id,
-                "author": r.author,
-                "isTeacher": r.is_teacher,
-                "text": r.text,
-                "imageData": r.image_data,
-                "audioData": r.audio_data,
-            }
-            for r in q.replies
-        ],
-    }
-
-
-def serialize_forum_for_subject(db: Session, subject: str):
-    questions = (
-        db.query(ForumQuestion)
-        .filter(ForumQuestion.subject == subject)
-        .order_by(ForumQuestion.id.asc())
-        .all()
-    )
-    return [serialize_forum_question(q) for q in questions]
-
-
-def _parse_attendance_date(raw_date: Optional[str]) -> date:
-    if not raw_date:
-        return datetime.now(timezone.utc).date()
-    try:
-        return date.fromisoformat(raw_date.strip())
-    except ValueError:
-        raise HTTPException(status_code=400, detail="صيغة التاريخ غير صحيحة (استخدم YYYY-MM-DD)")
-
-
-def _compute_student_period_statuses(
-    seat_number: int, grid_map: dict[int, dict[int, bool]]
-) -> dict[int, str]:
-    statuses: dict[int, str] = {}
-    was_present_before = False
-    for p_num in PERIOD_NUMBERS:
-        is_present = grid_map[p_num].get(seat_number, True)
-        if is_present:
-            statuses[p_num] = "present"
-            was_present_before = True
-        else:
-            statuses[p_num] = "escaped" if was_present_before else "absent"
-    return statuses
-
-
-def _build_periods_map_for_date(db: Session, students: list[StudentRecord], target_date: date) -> dict[str, dict]:
-    daily_rows = (
-        db.query(DailyAttendance)
-        .filter(DailyAttendance.attendance_date == target_date)
-        .all()
-    )
-    grid_map: dict[int, dict[int, bool]] = {p: {} for p in PERIOD_NUMBERS}
-    for row in daily_rows:
-        p_num = int(row.period_number or 1)
-        if p_num in grid_map:
-            grid_map[p_num][row.seat_number] = bool(row.is_present)
-
-    statuses_by_seat: dict[int, dict[int, str]] = {
-        st.seat_number: _compute_student_period_statuses(st.seat_number, grid_map)
-        for st in students
-    }
-
-    periods_payload: dict[str, dict] = {}
-    for p_num in PERIOD_NUMBERS:
-        absent_students = []
-        escaped_students = []
-        present_count = 0
-
-        for st in students:
-            status_val = statuses_by_seat[st.seat_number][p_num]
-            if status_val == "present":
-                present_count += 1
-            elif status_val == "escaped":
-                escaped_students.append(
-                    {
-                        "seat_number": st.seat_number,
-                        "full_name": st.full_name,
-                    }
-                )
-            else:
-                absent_students.append(
-                    {
-                        "seat_number": st.seat_number,
-                        "full_name": st.full_name,
-                    }
-                )
-
-        periods_payload[str(p_num)] = {
-            "period_number": p_num,
-            "total_students": len(students),
-            "present_count": present_count,
-            "absent_count": len(absent_students),
-            "escaped_count": len(escaped_students),
-            "absent_names": [s["full_name"] for s in absent_students],
-            "escaped_names": [s["full_name"] for s in escaped_students],
-            "absent_students": absent_students,
-            "escaped_students": escaped_students,
-        }
-
-    return periods_payload
-
-
-def _build_daily_attendance_payload(db: Session, target_date: date, period_number: int = 1) -> dict:
-    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
-    if not students:
-        students = [
-            StudentRecord(seat_number=seat, full_name=name, is_present=True)
-            for seat, name in DEFAULT_ROSTER_STUDENTS
-        ]
-
-    periods_map = _build_periods_map_for_date(db, students, target_date)
-    selected_period = periods_map.get(str(period_number), periods_map["1"])
-
-    daily_rows = (
-        db.query(DailyAttendance)
-        .filter(
-            DailyAttendance.attendance_date == target_date,
-            DailyAttendance.period_number == period_number,
-        )
-        .all()
-    )
-    period_seat_map = {row.seat_number: bool(row.is_present) for row in daily_rows}
-
-    items = []
-    for st in students:
-        items.append(
-            {
-                "seat_number": st.seat_number,
-                "full_name": st.full_name,
-                "period_number": period_number,
-                "is_present": period_seat_map.get(st.seat_number, True),
-            }
-        )
-
-    return {
-        "ok": True,
-        "date": target_date.isoformat(),
-        "period_number": period_number,
-        "total_students": len(items),
-        "present_count": selected_period["present_count"],
-        "absent_count": selected_period["absent_count"],
-        "escaped_count": selected_period["escaped_count"],
-        "absent_names": selected_period["absent_names"],
-        "escaped_names": selected_period["escaped_names"],
-        "absent_students": selected_period["absent_students"],
-        "escaped_students": selected_period["escaped_students"],
-        "periods": periods_map,
-        "records": items,
-    }
-
-
-def _build_attendance_days_history(db: Session) -> list[dict]:
-    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
-    if not students:
-        students = [
-            StudentRecord(seat_number=seat, full_name=name, is_present=True)
-            for seat, name in DEFAULT_ROSTER_STUDENTS
-        ]
-
-    all_rows = (
-        db.query(DailyAttendance)
-        .order_by(DailyAttendance.attendance_date.desc(), DailyAttendance.seat_number.asc())
-        .all()
-    )
-
-    distinct_dates = sorted({row.attendance_date for row in all_rows}, reverse=True)
-    days_list = []
-
-    for day_key in distinct_dates:
-        periods_map = _build_periods_map_for_date(db, students, day_key)
-        absent_by_seat: dict[int, dict] = {}
-        escaped_by_seat: dict[int, dict] = {}
-
-        for p_num in PERIOD_NUMBERS:
-            p_info = periods_map[str(p_num)]
-            for abs_st in p_info["absent_students"]:
-                seat = abs_st["seat_number"]
-                if seat not in absent_by_seat:
-                    absent_by_seat[seat] = {
-                        "seat_number": seat,
-                        "full_name": abs_st["full_name"],
-                        "periods": [p_num],
-                    }
-                else:
-                    absent_by_seat[seat]["periods"].append(p_num)
-
-            for esc_st in p_info["escaped_students"]:
-                seat = esc_st["seat_number"]
-                if seat not in escaped_by_seat:
-                    escaped_by_seat[seat] = {
-                        "seat_number": seat,
-                        "full_name": esc_st["full_name"],
-                        "periods": [p_num],
-                    }
-                else:
-                    escaped_by_seat[seat]["periods"].append(p_num)
-
-        absent_students = sorted(absent_by_seat.values(), key=lambda x: x["seat_number"])
-        escaped_students = sorted(escaped_by_seat.values(), key=lambda x: x["seat_number"])
-        all_non_present_seats = set(absent_by_seat.keys()) | set(escaped_by_seat.keys())
-        present_count = max(0, len(students) - len(all_non_present_seats))
-
-        days_list.append(
-            {
-                "date": day_key.isoformat(),
-                "total_students": len(students),
-                "present_count": present_count,
-                "absent_count": len(absent_students),
-                "escaped_count": len(escaped_students),
-                "absent_names": [s["full_name"] for s in absent_students],
-                "escaped_names": [s["full_name"] for s in escaped_students],
-                "absent_students": absent_students,
-                "escaped_students": escaped_students,
-                "periods": periods_map,
-            }
-        )
-
-    return days_list
-
-
-@app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
-def register_student(payload: RegisterRequest, db: Session = Depends(get_db)):
-    normalized_email = payload.email.strip().lower()
-    existing = db.query(User).filter(User.email == normalized_email).first()
-    if existing:
+    period_number: Optional[int] = Field(default=1, ge=1, le=8)
+    records: list[AttendanceRecordItem] = Field(default_factory=list)
+
+
+class RoomUpdateRequest(BaseModel):
+    temperature: Optional[int] = None
+    brightness: Optional[int] = None
+    fan_mode: Optional[Literal["auto", "on", "off"]] = None
+    light_mode: Optional[Literal["auto", "on", "off"]] = None
+
+
+class ForumQuestionCreate(BaseModel):
+    subject: str
+    author: str
+    title: str
+    body: str = ""
+    image_data: Optional[str] = None
+    audio_data: Optional[str] = None
+
+
+class ForumReplyCreate(BaseModel):
+    subject: str
+    question_index: int = Field(..., ge=0)
+    author: str
+    is_teacher: bool = False
+    text: str = ""
+    image_data: Optional[str] = None
+    audio_data: Optional[str] = None
+
+
+class ExamQuestionItem(BaseModel):
+    question_text: str
+    options: list[str]
+    correct_index: int = 0
+
+
+class ExamCreateRequest(BaseModel):
+    subject: str
+    title: str
+    description: Optional[str] = None
+    questions: list[ExamQuestionItem]
+
+
+class GradeCreateRequest(BaseModel):
+    exam_id: int
+    exam_title: str
+    subject: str
+    student_name: str
+    score: int
+    total: int
+
+
+class LogsSubtabsUpdateRequest(BaseModel):
+    teacher_visible: dict[str, bool]
+
+
+# =====================================================================
+# FastAPI App
+# =====================================================================
+app = FastAPI(title="Smart Classroom API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
+# Auth Routes
+@app.post("/api/auth/register")
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email_clean = payload.email.strip().lower()
+    if db.query(User).filter(User.email == email_clean).first():
         raise HTTPException(status_code=400, detail="البريد الإلكتروني مسجل بالفعل")
 
+    role = "owner" if db.query(User).count() == 0 else "student"
     user = User(
         full_name=payload.full_name.strip(),
-        email=normalized_email,
+        email=email_clean,
         password_hash=hash_password(payload.password),
-        role="student",
-        subject=None,
-        is_active=True,
+        role=role,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    session = create_session_token(db, user)
-    return {
-        "ok": True,
-        "access_token": session.token,
-        "token_type": "bearer",
-        "user": serialize_user(user),
-    }
+    token = create_access_token(user.id, user.role)
+    _append_activity_log(user.full_name, "إنشاء حساب", f"الدور: {user.role}", db)
+    return {"access_token": token, "user": serialize_user(user)}
 
 
 @app.post("/api/auth/login")
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    normalized_email = payload.email.strip().lower()
-    user = db.query(User).filter(User.email == normalized_email).first()
+    email_clean = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email_clean).first()
     if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="البريد الإلكتروني أو كلمة المرور غير صحيحة",
-        )
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="هذا الحساب موقوف حالياً",
-        )
+        raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
 
-    session = create_session_token(db, user)
-    return {
-        "ok": True,
-        "access_token": session.token,
-        "token_type": "bearer",
-        "user": serialize_user(user),
-    }
+    token = create_access_token(user.id, user.role)
+    return {"access_token": token, "user": serialize_user(user)}
 
 
 @app.get("/api/auth/me")
-def get_me(current_user: User = Depends(get_current_user)):
-    return {"ok": True, "user": serialize_user(current_user)}
+def me(current_user: User = Depends(get_current_user)):
+    return {"user": serialize_user(current_user)}
 
 
 @app.post("/api/auth/logout")
-def logout(
-    authorization: Optional[str] = Header(default=None),
+def logout(current_user: User = Depends(get_current_user)):
+    return {"ok": True, "user_id": current_user.id}
+
+
+# State & Room Routes
+@app.get("/api/state")
+def get_state(
+    target_date: Optional[date] = Query(default=None),
+    period_number: int = Query(default=1, ge=1, le=8),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    token = _extract_bearer_token(authorization)
-    if token:
-        session = db.query(AuthSession).filter(AuthSession.token == token).first()
-        if session:
-            db.delete(session)
-            db.commit()
-    return {"ok": True, "message": "تم تسجيل الخروج"}
-
-
-@app.get("/api/students")
-def list_students_owner_only(
-    db: Session = Depends(get_db),
-    _: User = Depends(require_roles("owner")),
-):
-    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
-    return {
-        "ok": True,
-        "count": len(students),
-        "students": [
-            {
-                "id": s.id,
-                "seat_number": s.seat_number,
-                "full_name": s.full_name,
-                "email": s.email,
-                "is_present": s.is_present,
-            }
-            for s in students
-        ],
-    }
-
-
-@app.post("/api/students", status_code=status.HTTP_201_CREATED)
-def add_student_owner_only(
-    payload: StudentCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("owner")),
-):
-    existing_seat = (
-        db.query(StudentRecord).filter(StudentRecord.seat_number == payload.seat_number).first()
-    )
-    if existing_seat:
-        raise HTTPException(status_code=400, detail="رقم الجلوس/الكشف مستخدم بالفعل")
-
-    student = StudentRecord(
-        seat_number=payload.seat_number,
-        full_name=payload.full_name.strip(),
-        email=payload.email.strip().lower() if payload.email else None,
-        is_present=payload.is_present,
-    )
-    db.add(student)
-    recalculate_room_attendance(db)
+    d_clean = target_date or date.today()
+    room = recalculate_room_attendance(db, d_clean)
     db.commit()
-    db.refresh(student)
-    _append_activity_log(
-        actor=current_user.full_name,
-        action="إضافة طالب",
-        details=f"تمت إضافة الطالب #{student.seat_number} ({student.full_name})",
-    )
+
+    attendance_payload = _build_daily_attendance_payload(db, d_clean, period_number)
     return {
-        "ok": True,
-        "student": {
-            "id": student.id,
-            "seat_number": student.seat_number,
-            "full_name": student.full_name,
-            "email": student.email,
-            "is_present": student.is_present,
-        },
-    }
-
-
-@app.patch("/api/students/{seat_number}/attendance")
-def update_student_attendance(
-    seat_number: int,
-    payload: AttendanceUpdateRequest,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_roles("owner", "admin")),
-):
-    student = (
-        db.query(StudentRecord).filter(StudentRecord.seat_number == seat_number).first()
-    )
-    if not student:
-        roster_map = dict(DEFAULT_ROSTER_STUDENTS)
-        default_name = roster_map.get(seat_number)
-        if not default_name:
-            raise HTTPException(status_code=404, detail="الطالب غير موجود")
-        student = StudentRecord(
-            seat_number=seat_number,
-            full_name=default_name,
-            email=None,
-            is_present=payload.is_present,
-        )
-        db.add(student)
-    else:
-        student.is_present = payload.is_present
-
-    period_num = payload.period_number or 1
-    today_val = datetime.now(timezone.utc).date()
-    daily_row = (
-        db.query(DailyAttendance)
-        .filter(
-            DailyAttendance.attendance_date == today_val,
-            DailyAttendance.seat_number == seat_number,
-            DailyAttendance.period_number == period_num,
-        )
-        .first()
-    )
-    if daily_row:
-        daily_row.is_present = payload.is_present
-        daily_row.updated_at = datetime.now(timezone.utc)
-    else:
-        db.add(
-            DailyAttendance(
-                attendance_date=today_val,
-                seat_number=seat_number,
-                period_number=period_num,
-                is_present=payload.is_present,
-                updated_at=datetime.now(timezone.utc),
-            )
-        )
-
-    room = recalculate_room_attendance(db, today_val)
-    db.commit()
-    db.refresh(student)
-    db.refresh(room)
-
-    return {
-        "ok": True,
-        "student": {
-            "id": student.id,
-            "seat_number": student.seat_number,
-            "full_name": student.full_name,
-            "is_present": student.is_present,
-        },
+        "user": serialize_user(current_user),
         "room": {
             "temperature": room.temperature,
             "brightness": room.brightness,
@@ -977,30 +732,49 @@ def update_student_attendance(
             "fan_mode": room.fan_mode,
             "light_mode": room.light_mode,
         },
+        "periods_attendance": attendance_payload["periods_attendance"],
+        "students_attendance": attendance_payload["students_attendance"],
         "attendance_days": _build_attendance_days_history(db),
+        "forum": _build_forum_payload(db),
+        "exams": _build_exams_payload(db),
     }
 
 
-@app.get("/api/attendance/daily")
-def get_daily_attendance(
-    target_date: Optional[str] = None,
-    period_number: int = 1,
+@app.post("/api/room")
+def update_room(
+    payload: RoomUpdateRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("owner", "admin")),
 ):
-    parsed_date = _parse_attendance_date(target_date)
-    clean_period = period_number if period_number in PERIOD_NUMBERS else 1
-    payload = _build_daily_attendance_payload(db, parsed_date, clean_period)
-    payload["days"] = _build_attendance_days_history(db)
-    return payload
+    room = db.query(RoomState).first() or RoomState()
+    if payload.temperature is not None:
+        room.temperature = payload.temperature
+    if payload.brightness is not None:
+        room.brightness = payload.brightness
+    if payload.fan_mode is not None:
+        room.fan_mode = payload.fan_mode
+    if payload.light_mode is not None:
+        room.light_mode = payload.light_mode
+    db.add(room)
+    db.commit()
+    db.refresh(room)
+    _append_activity_log(current_user.full_name, "تحديث حالة الفصل", json.dumps(payload.model_dump(exclude_none=True)), db)
+    return {"ok": True, "room": {"temperature": room.temperature, "brightness": room.brightness, "fan_mode": room.fan_mode, "light_mode": room.light_mode}}
 
 
+# Attendance Routes
 @app.put("/api/attendance/daily")
 def save_daily_attendance(
     payload: DailyAttendanceBatchUpdate,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner", "admin")),
 ):
+    if len(payload.records) > MAX_ATTENDANCE_BATCH_RECORDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"عدد السجلات في الطلب الواحد يتجاوز الحد المسموح ({MAX_ATTENDANCE_BATCH_RECORDS})",
+        )
+
     target_date = payload.attendance_date
     default_period = payload.period_number if payload.period_number in PERIOD_NUMBERS else None
 
@@ -1052,7 +826,8 @@ def save_daily_attendance(
     _append_activity_log(
         actor=current_user.full_name,
         action="حفظ غياب يومي",
-        details=f"تم حفظ غياب يوم {target_date.isoformat()}",
+        details=f"تم حفظ غياب يوم {target_date.isoformat()} ({len(payload.records)} سجل)",
+        db=db,
     )
 
     active_period = default_period or (sorted(touched_periods)[0] if touched_periods else 1)
@@ -1069,398 +844,271 @@ def save_daily_attendance(
     return result
 
 
-@app.get("/api/owner/users")
-def list_users_owner_only(
+# Students & Owner Routes
+@app.get("/api/students")
+def list_students(
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("owner")),
+    current_user: User = Depends(require_roles("owner")),
 ):
-    users = db.query(User).order_by(User.id.asc()).all()
+    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
     return {
-        "ok": True,
-        "users": [serialize_user(u) for u in users],
+        "students": [
+            {"id": s.id, "seat_number": s.seat_number, "full_name": s.full_name, "email": s.email, "is_present": s.is_present}
+            for s in students
+        ]
     }
 
 
+@app.post("/api/students")
+def create_student(
+    payload: StudentCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner")),
+):
+    if db.query(StudentRecord).filter(StudentRecord.seat_number == payload.seat_number).first():
+        raise HTTPException(status_code=400, detail="رقم الجلوس مسجل بالفعل")
+    student = StudentRecord(
+        seat_number=payload.seat_number,
+        full_name=payload.full_name.strip(),
+        email=payload.email.strip() if payload.email else None,
+        is_present=payload.is_present,
+    )
+    db.add(student)
+    db.commit()
+    db.refresh(student)
+    _append_activity_log(current_user.full_name, "إضافة طالب", f"#{student.seat_number} - {student.full_name}", db)
+    return {"ok": True, "student": {"id": student.id, "seat_number": student.seat_number, "full_name": student.full_name}}
+
+
+@app.get("/api/owner/users")
+def list_users_for_owner(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner")),
+):
+    users = db.query(User).order_by(User.id.asc()).all()
+    return {"users": [serialize_user(u) for u in users]}
+
+
 @app.patch("/api/owner/users/{user_id}/role")
-def update_user_role_owner_only(
+def update_user_role(
     user_id: int,
     payload: RoleUpdateRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner")),
 ):
-    target_user = db.query(User).filter(User.id == user_id).first()
-    if not target_user:
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
         raise HTTPException(status_code=404, detail="المستخدم غير موجود")
-
-    target_user.role = payload.role
-    if payload.subject is not None:
-        target_user.subject = payload.subject.strip() or None
-    elif payload.role != "teacher":
-        target_user.subject = None
-
+    target.role = payload.role
     db.commit()
-    db.refresh(target_user)
-    _append_activity_log(
-        actor=current_user.full_name,
-        action="تغيير رتبة مستخدم",
-        details=f"تم تعيين رتبة {target_user.role} للمستخدم {target_user.full_name}",
-    )
-    return {
-        "ok": True,
-        "user": serialize_user(target_user),
-    }
+    db.refresh(target)
+    _append_activity_log(current_user.full_name, "تغيير دور مستخدم", f"{target.email} -> {target.role}", db)
+    return {"ok": True, "user": serialize_user(target)}
 
 
-@app.get("/")
-def root():
-    return {
-        "status": "ok",
-        "project": "Smart Classroom API",
-        "version": "3.8.0",
-        "database": "SQLAlchemy + PostgreSQL/SQLite",
-        "auth": "enabled",
-    }
-
-
-@app.get("/api/state")
-def get_state(
-    target_date: Optional[str] = None,
-    period_number: int = 1,
+# Forum Routes
+@app.post("/api/forum/questions")
+def create_forum_question(
+    payload: ForumQuestionCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
-    room = db.query(RoomState).first()
-    all_questions = db.query(ForumQuestion).order_by(ForumQuestion.id.asc()).all()
-    roster_students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
-
-    parsed_date = _parse_attendance_date(target_date) if target_date else datetime.now(timezone.utc).date()
-    clean_period = period_number if period_number in PERIOD_NUMBERS else 1
-
-    daily_rows = (
-        db.query(DailyAttendance)
-        .filter(DailyAttendance.attendance_date == parsed_date)
-        .all()
+    q = ForumQuestion(
+        subject=payload.subject.strip(),
+        author=payload.author.strip() or current_user.full_name,
+        title=payload.title.strip(),
+        body=payload.body.strip(),
+        image_data=payload.image_data,
+        audio_data=payload.audio_data,
     )
-    period_rows = [r for r in daily_rows if int(r.period_number or 1) == clean_period]
-    period_map = {row.seat_number: bool(row.is_present) for row in period_rows}
-
-    forum_dict = {subj: [] for subj in DEFAULT_SUBJECT_NAMES}
-    for q in all_questions:
-        forum_dict.setdefault(q.subject, []).append(serialize_forum_question(q))
-
-    students_attendance = [
-        {
-            "seat_number": s.seat_number,
-            "full_name": s.full_name,
-            "period_number": clean_period,
-            "is_present": period_map.get(s.seat_number, True) if period_rows else s.is_present,
-        }
-        for s in roster_students
-    ]
-
-    present_count = sum(1 for item in students_attendance if item["is_present"])
-    total_count = room.total_students if room else len(students_attendance)
-
-    return {
-        "room": {
-            "temperature": room.temperature if room else 24,
-            "brightness": room.brightness if room else 80,
-            "attendance_count": present_count if period_rows or target_date else (room.attendance_count if room else 34),
-            "total_students": total_count,
-            "fan_mode": room.fan_mode if room else "auto",
-            "light_mode": room.light_mode if room else "auto",
-        },
-        "students_attendance": students_attendance,
-        "periods_attendance": _build_periods_map_for_date(db, roster_students, parsed_date),
-        "attendance_days": _build_attendance_days_history(db),
-        "forum": forum_dict,
-        "exams": _load_exams_list(),
-    }
+    db.add(q)
+    db.commit()
+    forum = _build_forum_payload(db)
+    return {"ok": True, "questions": forum.get(q.subject, [])}
 
 
-@app.get("/api/exams")
-def get_exams(_: User = Depends(get_current_user)):
-    return {"ok": True, "exams": _load_exams_list()}
+@app.post("/api/forum/replies")
+def create_forum_reply(
+    payload: ForumReplyCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
+):
+    questions = db.query(ForumQuestion).filter(ForumQuestion.subject == payload.subject).order_by(ForumQuestion.id.asc()).all()
+    if payload.question_index < 0 or payload.question_index >= len(questions):
+        raise HTTPException(status_code=404, detail="السؤال غير موجود")
+    target_q = questions[payload.question_index]
+    reply = ForumReply(
+        question_id=target_q.id,
+        author=payload.author.strip() or current_user.full_name,
+        is_teacher=True,
+        text=payload.text.strip(),
+        image_data=payload.image_data,
+        audio_data=payload.audio_data,
+    )
+    db.add(reply)
+    db.commit()
+    forum = _build_forum_payload(db)
+    return {"ok": True, "questions": forum.get(payload.subject, [])}
 
 
-@app.post("/api/exams", status_code=status.HTTP_201_CREATED)
+@app.delete("/api/forum/questions/{question_id}")
+def delete_forum_question(
+    question_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
+):
+    q = db.query(ForumQuestion).filter(ForumQuestion.id == question_id).first()
+    if not q:
+        raise HTTPException(status_code=404, detail="السؤال غير موجود")
+    subject = q.subject
+    db.query(ForumReply).filter(ForumReply.question_id == q.id).delete()
+    db.delete(q)
+    db.commit()
+    forum = _build_forum_payload(db)
+    return {"ok": True, "questions": forum.get(subject, [])}
+
+
+@app.delete("/api/forum/replies/{reply_id}")
+def delete_forum_reply(
+    reply_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
+):
+    rep = db.query(ForumReply).filter(ForumReply.id == reply_id).first()
+    if not rep:
+        raise HTTPException(status_code=404, detail="الرد غير موجود")
+    q = db.query(ForumQuestion).filter(ForumQuestion.id == rep.question_id).first()
+    subject = q.subject if q else ""
+    db.delete(rep)
+    db.commit()
+    forum = _build_forum_payload(db)
+    return {"ok": True, "questions": forum.get(subject, [])}
+
+
+# Exams & Grades Routes
+@app.post("/api/exams")
 def create_exam(
     payload: ExamCreateRequest,
+    db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner", "teacher")),
 ):
-    clean_questions = []
-    for q in payload.questions:
-        clean_opts = [opt.strip() for opt in q.options if opt and opt.strip()]
-        if len(clean_opts) < 2:
-            raise HTTPException(status_code=400, detail="كل سؤال يجب أن يحتوي على اختيارين على الأقل")
-        safe_idx = q.correct_index if 0 <= q.correct_index < len(clean_opts) else 0
-        clean_questions.append(
-            {
-                "question_text": q.question_text.strip(),
-                "options": clean_opts,
-                "correct_index": safe_idx,
-                "explanation": (q.explanation or "").strip(),
-            }
-        )
-
-    exams_list = _load_exams_list()
-    next_id = max([int(item.get("id", 0)) for item in exams_list], default=0) + 1
-    new_exam = {
-        "id": next_id,
-        "subject": payload.subject.strip(),
-        "title": payload.title.strip(),
-        "description": (payload.description or "").strip(),
-        "duration_minutes": payload.duration_minutes,
-        "created_by": current_user.full_name,
-        "created_by_role": current_user.role,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "questions": clean_questions,
-    }
-    exams_list.insert(0, new_exam)
-    _save_exams_list(exams_list)
-    _append_activity_log(
-        actor=current_user.full_name,
-        action="نشر امتحان",
-        details=f"تم نشر امتحان «{new_exam['title']}» في مادة {new_exam['subject']}",
+    exam = Exam(
+        subject=payload.subject.strip(),
+        title=payload.title.strip(),
+        description=payload.description.strip() if payload.description else None,
+        questions_json=json.dumps([q.model_dump() for q in payload.questions], ensure_ascii=False),
+        created_by=current_user.full_name,
     )
-    return {"ok": True, "exam": new_exam, "exams": exams_list}
+    db.add(exam)
+    db.commit()
+    _append_activity_log(current_user.full_name, "نشر امتحان", f"{exam.subject} - {exam.title}", db)
+    return {"ok": True, "exams": _build_exams_payload(db)}
 
 
 @app.delete("/api/exams/{exam_id}")
 def delete_exam(
     exam_id: int,
+    db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner", "teacher")),
 ):
-    exams_list = _load_exams_list()
-    target = next((item for item in exams_list if int(item.get("id", -1)) == exam_id), None)
-    filtered = [item for item in exams_list if int(item.get("id", -1)) != exam_id]
-    if len(filtered) == len(exams_list):
+    exam = db.query(Exam).filter(Exam.id == exam_id).first()
+    if not exam:
         raise HTTPException(status_code=404, detail="الامتحان غير موجود")
-    _save_exams_list(filtered)
-    _append_activity_log(
-        actor=current_user.full_name,
-        action="حذف امتحان",
-        details=f"تم حذف الامتحان «{(target or {}).get('title', exam_id)}»",
-    )
-    return {"ok": True, "exams": filtered}
+    db.delete(exam)
+    db.commit()
+    return {"ok": True, "exams": _build_exams_payload(db)}
 
 
-@app.post("/api/grades", status_code=status.HTTP_201_CREATED)
-def submit_grade(
-    payload: GradeSubmitRequest,
+@app.post("/api/grades")
+def create_grade(
+    payload: GradeCreateRequest,
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    clean_student = current_user.full_name
-    safe_score = min(payload.score, payload.total)
-    grades_list = _load_grades_list()
-    next_id = max([int(item.get("id", 0)) for item in grades_list], default=0) + 1
-
-    record = {
-        "id": next_id,
-        "exam_id": payload.exam_id,
-        "exam_title": payload.exam_title.strip(),
-        "subject": payload.subject.strip(),
-        "student_name": clean_student,
-        "score": safe_score,
-        "total": payload.total,
-        "submitted_at": datetime.now(timezone.utc).isoformat(),
-    }
-    grades_list.insert(0, record)
-    _save_grades_list(grades_list)
-    _append_activity_log(
-        actor=clean_student,
-        action="تسليم اختبار",
-        details=f"حصل على {safe_score}/{payload.total} في امتحان «{record['exam_title']}» ({record['subject']})",
+    grade = GradeRecord(
+        exam_id=payload.exam_id,
+        exam_title=payload.exam_title.strip(),
+        subject=payload.subject.strip(),
+        student_name=payload.student_name.strip() or current_user.full_name,
+        score=payload.score,
+        total=payload.total,
     )
-    return {"ok": True, "grade": record, "grades": grades_list}
-
-
-@app.get("/api/logs")
-def get_logs_overview(
-    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
-):
-    teacher_visible = _load_teacher_visible_subtabs()
-    if current_user.role == "teacher":
-        if not any(teacher_visible.values()):
-            raise HTTPException(status_code=403, detail="غير مصرح لك بعرض سجلات Logs حالياً")
-        show_store = bool(teacher_visible.get("exams_store"))
-        show_activity = bool(teacher_visible.get("activity"))
-        return {
-            "ok": True,
-            "teacher_visible": teacher_visible,
-            "grades": _load_grades_list() if show_store else [],
-            "exams": _load_exams_list() if show_store else [],
-            "logs": _load_activity_logs() if show_activity else [],
-        }
-
+    db.add(grade)
+    db.commit()
+    grades = db.query(GradeRecord).order_by(GradeRecord.id.desc()).all()
     return {
         "ok": True,
+        "grades": [
+            {
+                "id": g.id,
+                "exam_id": g.exam_id,
+                "exam_title": g.exam_title,
+                "subject": g.subject,
+                "student_name": g.student_name,
+                "score": g.score,
+                "total": g.total,
+                "submitted_at": g.submitted_at.isoformat() if g.submitted_at else None,
+            }
+            for g in grades
+        ],
+    }
+
+
+# Logs Routes
+@app.get("/api/logs")
+def get_logs(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
+):
+    teacher_visible = _get_teacher_visible_subtabs(db)
+    grades = db.query(GradeRecord).order_by(GradeRecord.id.desc()).all()
+    logs = db.query(ActivityLog).order_by(ActivityLog.id.desc()).limit(200).all()
+
+    return {
         "teacher_visible": teacher_visible,
-        "grades": _load_grades_list(),
-        "exams": _load_exams_list(),
-        "logs": _load_activity_logs(),
+        "exams": _build_exams_payload(db),
+        "grades": [
+            {
+                "id": g.id,
+                "exam_id": g.exam_id,
+                "exam_title": g.exam_title,
+                "subject": g.subject,
+                "student_name": g.student_name,
+                "score": g.score,
+                "total": g.total,
+                "submitted_at": g.submitted_at.isoformat() if g.submitted_at else None,
+            }
+            for g in grades
+        ],
+        "logs": [
+            {
+                "id": l.id,
+                "actor": l.actor,
+                "action": l.action,
+                "details": l.details,
+                "created_at": l.created_at.isoformat() if l.created_at else None,
+            }
+            for l in logs
+        ],
     }
 
 
 @app.put("/api/logs/subtabs")
-def update_logs_subtabs_visibility(
+def update_logs_subtabs(
     payload: LogsSubtabsUpdateRequest,
+    db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner", "admin")),
 ):
-    saved = _save_teacher_visible_subtabs(payload.teacher_visible)
-    _append_activity_log(
-        actor=current_user.full_name,
-        action="تحديث صلاحيات Logs",
-        details=f"حالة الظهور للمدرسين: {saved}",
-    )
-    return {"ok": True, "teacher_visible": saved}
+    current = _get_teacher_visible_subtabs(db)
+    for k, v in payload.teacher_visible.items():
+        if k in current:
+            current[k] = bool(v)
 
-
-@app.post("/api/room")
-def update_room(
-    payload: RoomUpdate,
-    db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_user),
-    x_device_key: Optional[str] = Header(default=None),
-):
-    is_valid_device = bool(x_device_key and x_device_key == HARDWARE_SECRET_KEY)
-    is_staff = bool(current_user and current_user.role in {"owner", "admin"})
-
-    if not is_valid_device and not is_staff:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="غير مصرح بتحديث حالة الفصل",
-        )
-
-    room = db.query(RoomState).first()
-    if payload.temperature is not None:
-        room.temperature = payload.temperature
-    if payload.brightness is not None:
-        room.brightness = payload.brightness
-    if payload.attendance_count is not None:
-        room.attendance_count = payload.attendance_count
-    if payload.fan_mode in {"auto", "on", "off"}:
-        room.fan_mode = payload.fan_mode
-    if payload.light_mode in {"auto", "on", "off"}:
-        room.light_mode = payload.light_mode
-
+    row = db.query(AppSetting).filter(AppSetting.key == "teacher_visible_subtabs").first()
+    if not row:
+        row = AppSetting(key="teacher_visible_subtabs", value_json=json.dumps(current))
+        db.add(row)
+    else:
+        row.value_json = json.dumps(current)
     db.commit()
-    db.refresh(room)
-    return {
-        "ok": True,
-        "room": {
-            "temperature": room.temperature,
-            "brightness": room.brightness,
-            "attendance_count": room.attendance_count,
-            "total_students": room.total_students,
-            "fan_mode": room.fan_mode,
-            "light_mode": room.light_mode,
-        },
-    }
-
-
-@app.post("/api/forum/questions")
-def add_question(
-    item: QuestionCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    clean_body = (item.body or "").strip()
-    clean_image = _validate_media_data(item.image_data, "data:image/", "الصورة")
-    clean_audio = _validate_media_data(item.audio_data, "data:audio/", "التسجيل الصوتي")
-
-    if not clean_body and not clean_image and not clean_audio:
-        raise HTTPException(
-            status_code=400,
-            detail="يجب كتابة نص السؤال أو إرفاق صورة أو تسجيل صوتي",
-        )
-
-    new_q = ForumQuestion(
-        subject=item.subject.strip(),
-        author=current_user.full_name,
-        title=item.title.strip(),
-        body=clean_body,
-        image_data=clean_image,
-        audio_data=clean_audio,
-    )
-    db.add(new_q)
-    db.commit()
-    return {"ok": True, "questions": serialize_forum_for_subject(db, new_q.subject)}
-
-
-@app.post("/api/forum/replies")
-def add_reply(
-    item: ReplyCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
-):
-    clean_text = (item.text or "").strip()
-    clean_image = _validate_media_data(item.image_data, "data:image/", "الصورة")
-    clean_audio = _validate_media_data(item.audio_data, "data:audio/", "التسجيل الصوتي")
-
-    if not clean_text and not clean_image and not clean_audio:
-        raise HTTPException(
-            status_code=400,
-            detail="يجب كتابة رد أو إرفاق صورة أو تسجيل صوتي",
-        )
-
-    questions = (
-        db.query(ForumQuestion)
-        .filter(ForumQuestion.subject == item.subject)
-        .order_by(ForumQuestion.id.asc())
-        .all()
-    )
-    if item.question_index < 0 or item.question_index >= len(questions):
-        raise HTTPException(status_code=404, detail="السؤال غير موجود")
-
-    target_question = questions[item.question_index]
-    author_name = current_user.full_name
-    is_teacher_flag = current_user.role in {"owner", "admin", "teacher"}
-
-    new_reply = ForumReply(
-        question_id=target_question.id,
-        author=author_name,
-        is_teacher=is_teacher_flag,
-        text=clean_text,
-        image_data=clean_image,
-        audio_data=clean_audio,
-    )
-    db.add(new_reply)
-    db.commit()
-    return {"ok": True, "questions": serialize_forum_for_subject(db, item.subject)}
-
-
-@app.delete("/api/forum/questions/{question_id}")
-def delete_question(
-    question_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
-):
-    question = db.query(ForumQuestion).filter(ForumQuestion.id == question_id).first()
-    if not question:
-        raise HTTPException(status_code=404, detail="السؤال غير موجود")
-
-    subject = question.subject
-    db.delete(question)
-    db.commit()
-    return {"ok": True, "questions": serialize_forum_for_subject(db, subject)}
-
-
-@app.delete("/api/forum/replies/{reply_id}")
-def delete_reply(
-    reply_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("owner", "admin", "teacher")),
-):
-    reply = db.query(ForumReply).filter(ForumReply.id == reply_id).first()
-    if not reply:
-        raise HTTPException(status_code=404, detail="الرد غير موجود")
-
-    parent_question = (
-        db.query(ForumQuestion).filter(ForumQuestion.id == reply.question_id).first()
-    )
-    subject = parent_question.subject if parent_question else ""
-
-    db.delete(reply)
-    db.commit()
-    return {"ok": True, "questions": serialize_forum_for_subject(db, subject)}
+    return {"ok": True, "teacher_visible": current}
