@@ -383,12 +383,28 @@ def ensure_seed_data(db: Session) -> None:
 
 
 with SessionLocal() as _seed_db:
-    ensure_seed_data(_seed_db)
+    try:
+        ensure_seed_data(_seed_db)
+    except Exception as _seed_exc:
+        _seed_db.rollback()
+        print(f"[STARTUP] seed error: {type(_seed_exc).__name__}: {_seed_exc}")
 
 
 def recalculate_room_attendance(db: Session, target_date: date) -> RoomState:
     ensure_seed_data(db)
     room = db.query(RoomState).first()
+    if not room:
+        room = RoomState(
+            temperature=26,
+            brightness=320,
+            attendance_count=len(DEFAULT_STUDENTS),
+            total_students=len(DEFAULT_STUDENTS),
+            fan_mode="auto",
+            light_mode="auto",
+        )
+        db.add(room)
+        db.flush()
+
     students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
     total = len(students)
 
@@ -396,13 +412,12 @@ def recalculate_room_attendance(db: Session, target_date: date) -> RoomState:
     grid: dict[int, dict[int, bool]] = {p: {st.seat_number: True for st in students} for p in PERIOD_NUMBERS}
     for r in rows:
         p = int(r.period_number or 1)
-        if p in grid:
+        if p in grid and r.seat_number in grid[p]:
             grid[p][r.seat_number] = bool(r.is_present)
 
     present_students = 0
     for st in students:
-        statuses = [grid[p].get(st.seat_number, True) for p in PERIOD_NUMBERS]
-        if all(statuses):
+        if all(grid[p].get(st.seat_number, True) for p in PERIOD_NUMBERS):
             present_students += 1
 
     room.total_students = total
@@ -470,7 +485,8 @@ def _build_attendance_days_history(db: Session) -> list[dict[str, Any]]:
 
     by_date: dict[date, list[DailyAttendance]] = {}
     for r in all_rows:
-        by_date.setdefault(r.attendance_date, []).append(r)
+        if r.attendance_date is not None:
+            by_date.setdefault(r.attendance_date, []).append(r)
 
     history = []
     for d_key in sorted(by_date.keys(), reverse=True):
@@ -691,6 +707,7 @@ def _cors_headers_for_request(request: Request) -> dict[str, str]:
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
+    print(f"[UNHANDLED] {request.method} {request.url.path} -> {type(exc).__name__}: {exc}")
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": f"خطأ داخلي في الخادم: {type(exc).__name__}"},
@@ -761,25 +778,66 @@ def get_state(
     current_user: User = Depends(get_current_user),
 ):
     d_clean = target_date or date.today()
-    room = recalculate_room_attendance(db, d_clean)
-    db.commit()
+    room = None
+    try:
+        room = recalculate_room_attendance(db, d_clean)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"[STATE] recalculate error: {type(exc).__name__}: {exc}")
+        try:
+            room = db.query(RoomState).first()
+        except Exception:
+            room = None
 
-    attendance_payload = _build_daily_attendance_payload(db, d_clean, period_number)
+    try:
+        attendance_payload = _build_daily_attendance_payload(db, d_clean, period_number)
+    except Exception as exc:
+        db.rollback()
+        print(f"[STATE] attendance payload error: {type(exc).__name__}: {exc}")
+        attendance_payload = {
+            "date": d_clean.isoformat(),
+            "period_number": period_number,
+            "periods_attendance": {},
+            "students_attendance": [],
+        }
+
+    try:
+        attendance_days = _build_attendance_days_history(db)
+    except Exception as exc:
+        db.rollback()
+        print(f"[STATE] attendance history error: {type(exc).__name__}: {exc}")
+        attendance_days = []
+
+    try:
+        forum_payload = _build_forum_payload(db)
+    except Exception as exc:
+        db.rollback()
+        print(f"[STATE] forum error: {type(exc).__name__}: {exc}")
+        forum_payload = {subj: [] for subj in DEFAULT_SUBJECTS}
+
+    try:
+        exams_payload = _build_exams_payload(db)
+    except Exception as exc:
+        db.rollback()
+        print(f"[STATE] exams error: {type(exc).__name__}: {exc}")
+        exams_payload = []
+
     return {
         "user": serialize_user(current_user),
         "room": {
-            "temperature": room.temperature,
-            "brightness": room.brightness,
-            "attendance_count": room.attendance_count,
-            "total_students": room.total_students,
-            "fan_mode": room.fan_mode,
-            "light_mode": room.light_mode,
+            "temperature": room.temperature if room else 26,
+            "brightness": room.brightness if room else 320,
+            "attendance_count": room.attendance_count if room else len(DEFAULT_STUDENTS),
+            "total_students": room.total_students if room else len(DEFAULT_STUDENTS),
+            "fan_mode": room.fan_mode if room else "auto",
+            "light_mode": room.light_mode if room else "auto",
         },
         "periods_attendance": attendance_payload["periods_attendance"],
         "students_attendance": attendance_payload["students_attendance"],
-        "attendance_days": _build_attendance_days_history(db),
-        "forum": _build_forum_payload(db),
-        "exams": _build_exams_payload(db),
+        "attendance_days": attendance_days,
+        "forum": forum_payload,
+        "exams": exams_payload,
     }
 
 
