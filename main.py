@@ -1,5 +1,4 @@
 from datetime import date, datetime, timezone
-import base64
 import hashlib
 import hmac
 import json
@@ -25,6 +24,7 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 # =====================================================================
@@ -38,6 +38,7 @@ elif DATABASE_URL.startswith("postgresql://") and "+psycopg2" not in DATABASE_UR
 
 AUTH_SECRET = os.getenv("AUTH_SECRET", "change-me-in-production")
 AUTH_DEBUG = os.getenv("AUTH_DEBUG", "1").strip().lower() in {"1", "true", "yes", "on"}
+PBKDF2_ITERATIONS = 100_000
 PERIOD_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8}
 MAX_ATTENDANCE_BATCH_RECORDS = 400
 
@@ -53,6 +54,10 @@ env_origins = [
     if o.strip() and o.strip() != "*"
 ]
 ALLOWED_ORIGINS = list(dict.fromkeys(DEFAULT_ORIGINS + env_origins))
+ALLOWED_ORIGIN_REGEX = os.getenv(
+    "ALLOWED_ORIGIN_REGEX",
+    r"^https://([a-zA-Z0-9-]+\.)*vercel\.app$",
+)
 
 DEFAULT_SUBJECTS = [
     "لغة عربية",
@@ -239,140 +244,50 @@ def get_db():
         db.close()
 
 
+def _normalize_password(password: str) -> str:
+    return unicodedata.normalize("NFKC", password or "")
+
+
 def hash_password(password: str) -> str:
     salt = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    pw = _normalize_password(password).encode("utf-8")
+    digest = hashlib.pbkdf2_hmac("sha256", pw, salt.encode("utf-8"), PBKDF2_ITERATIONS).hex()
     return f"{salt}${digest}"
-
-
-def _password_candidates(password: str) -> list[bytes]:
-    raw = password or ""
-    norm = unicodedata.normalize("NFKC", raw)
-    variants = [raw, norm, raw.strip(), norm.strip()]
-    out: list[bytes] = []
-    seen: set[bytes] = set()
-    for v in variants:
-        b = v.encode("utf-8")
-        if b not in seen:
-            seen.add(b)
-            out.append(b)
-    return out
-
-
-def _digest_matches(computed_raw: bytes, expected_part: str) -> bool:
-    exp = expected_part.strip()
-    if not exp:
-        return False
-    if hmac.compare_digest(computed_raw.hex(), exp.lower()):
-        return True
-    try:
-        padded = exp + "=" * (-len(exp) % 4)
-        decoded = base64.b64decode(padded, validate=False)
-        if decoded and hmac.compare_digest(computed_raw, decoded):
-            return True
-    except Exception:
-        pass
-    return False
-
-
-def _verify_pbkdf2_variant(pw_bytes: bytes, stored: str) -> bool:
-    if stored.startswith("pbkdf2:"):
-        try:
-            header, salt, digest = stored.split("$", 2)
-            parts = header.split(":")
-            algo = parts[1] if len(parts) > 1 else "sha256"
-            iters = int(parts[2]) if len(parts) > 2 else 100_000
-            computed = hashlib.pbkdf2_hmac(algo, pw_bytes, salt.encode("utf-8"), iters)
-            return _digest_matches(computed, digest)
-        except Exception:
-            return False
-
-    for sep in ("$", ":"):
-        if sep in stored:
-            try:
-                salt, digest = stored.split(sep, 1)
-                for algo in ("sha256", "sha512", "sha1"):
-                    for iters in (100_000, 120_000, 150_000, 260_000, 390_000, 600_000, 310_000, 10_000, 1_000):
-                        computed = hashlib.pbkdf2_hmac(algo, pw_bytes, salt.encode("utf-8"), iters)
-                        if _digest_matches(computed, digest):
-                            return True
-            except Exception:
-                pass
-    return False
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
     if not stored_hash:
         return False
-
     stored = stored_hash.strip()
-    candidates = _password_candidates(password)
+    candidates = [
+        (password or "").encode("utf-8"),
+        _normalize_password(password).encode("utf-8"),
+    ]
 
-    for pw_bytes in candidates:
-        if _verify_pbkdf2_variant(pw_bytes, stored):
-            return True
-
-        if stored.startswith(("$2a$", "$2b$", "$2y$")):
-            try:
-                import bcrypt  # type: ignore
-
-                if bcrypt.checkpw(pw_bytes, stored.encode("utf-8")):
+    if "$" in stored:
+        salt, expected = stored.split("$", 1)
+        for iters in (PBKDF2_ITERATIONS, 120_000, 260_000, 600_000):
+            for pw in candidates:
+                computed = hashlib.pbkdf2_hmac("sha256", pw, salt.encode("utf-8"), iters).hex()
+                if hmac.compare_digest(computed, expected):
                     return True
-            except Exception:
-                pass
+        return False
 
-        if stored.startswith("$argon2"):
-            try:
-                from argon2 import PasswordHasher  # type: ignore
+    if stored.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            import bcrypt  # type: ignore
 
-                if PasswordHasher().verify(stored, pw_bytes.decode("utf-8", errors="ignore")):
-                    return True
-            except Exception:
-                pass
+            return any(bcrypt.checkpw(pw, stored.encode("utf-8")) for pw in candidates)
+        except Exception:
+            return False
 
-        if stored.startswith("scrypt:"):
-            try:
-                header, salt, digest = stored.split("$", 2)
-                _, n_s, r_s, p_s = header.split(":")
-                computed = hashlib.scrypt(
-                    pw_bytes,
-                    salt=salt.encode("utf-8"),
-                    n=int(n_s),
-                    r=int(r_s),
-                    p=int(p_s),
-                )
-                if _digest_matches(computed, digest):
-                    return True
-            except Exception:
-                pass
-
-        for algo in ("sha256", "sha512", "sha1", "md5"):
-            digest = hashlib.new(algo, pw_bytes).digest()
-            if _digest_matches(digest, stored):
-                return True
+    if len(stored) == 64 and all(c in "0123456789abcdefABCDEF" for c in stored):
+        return any(
+            hmac.compare_digest(hashlib.sha256(pw).hexdigest(), stored.lower())
+            for pw in candidates
+        )
 
     return False
-
-
-def describe_hash_format(stored_hash: str) -> str:
-    s = (stored_hash or "").strip()
-    if not s:
-        return "empty"
-    if s.startswith(("$2a$", "$2b$", "$2y$")):
-        return "bcrypt"
-    if s.startswith("$argon2"):
-        return "argon2"
-    if s.startswith("pbkdf2:"):
-        return s.split("$", 1)[0]
-    if s.startswith("scrypt:"):
-        return s.split("$", 1)[0]
-    if "$" in s:
-        return f"salt_dollar_digest(len={len(s)})"
-    if ":" in s:
-        return f"salt_colon_digest(len={len(s)})"
-    if len(s) == 64 and all(c in "0123456789abcdefABCDEF" for c in s):
-        return "sha256_hex"
-    return f"other(len={len(s)})"
 
 
 def create_access_token(user_id: int, role: str) -> str:
@@ -797,6 +712,7 @@ app = FastAPI(title="Smart Classroom API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=ALLOWED_ORIGIN_REGEX,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -845,7 +761,15 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         role=role,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        print(f"[AUTH] register IntegrityError for {email_clean}: {exc}")
+        if db.query(User).filter(User.email == email_clean).first():
+            raise HTTPException(status_code=400, detail="البريد الإلكتروني مسجل بالفعل")
+        raise HTTPException(status_code=409, detail="تعارض في قاعدة البيانات أثناء إنشاء الحساب")
+
     db.refresh(user)
 
     token = create_access_token(user.id, user.role)
@@ -862,12 +786,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             print(f"[AUTH] login failed: user not found ({email_clean})")
         raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
     if not verify_password(payload.password, user.password_hash):
-        stored = user.password_hash or ""
         if AUTH_DEBUG:
-            print(
-                f"[AUTH] login failed: bad password for {email_clean} "
-                f"(format={describe_hash_format(stored)})"
-            )
+            print(f"[AUTH] login failed: bad password for {email_clean}")
         raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
 
     token = create_access_token(user.id, user.role)
@@ -1103,23 +1023,6 @@ def list_users_for_owner(
 ):
     users = db.query(User).order_by(User.id.asc()).all()
     return {"users": [serialize_user(u) for u in users]}
-
-
-@app.get("/api/owner/auth-check/{user_id}")
-def inspect_user_hash_format(
-    user_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("owner")),
-):
-    target = db.query(User).filter(User.id == user_id).first()
-    if not target:
-        raise HTTPException(status_code=404, detail="المستخدم غير موجود")
-    return {
-        "id": target.id,
-        "email": target.email,
-        "role": target.role,
-        "hash_format": describe_hash_format(target.password_hash),
-    }
 
 
 @app.patch("/api/owner/users/{user_id}/role")
