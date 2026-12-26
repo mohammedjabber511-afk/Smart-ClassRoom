@@ -526,9 +526,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function getRoleLabel(role) {
     const cleanRole = String(role || "").trim().toLowerCase();
-    if (cleanRole === "owner") return "مالك النظام (Owner)";
-    if (cleanRole === "admin") return "مشرف (Admin)";
-    if (cleanRole === "teacher") return "مدرس (Teacher)";
+    if (cleanRole === "owner") {
+      return "مالك النظام (Owner)";
+    }
+    if (cleanRole === "admin") {
+      return "مشرف (Admin)";
+    }
+    if (cleanRole === "teacher") {
+      return "مدرس (Teacher)";
+    }
     return "طالب (Student)";
   }
 
@@ -2769,8 +2775,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   function modeLabel(mode) {
-    if (mode === "on") return "تشغيل يدوي";
-    if (mode === "off") return "إيقاف يدوي";
+    if (mode === "on") {
+      return "تشغيل يدوي";
+    }
+    if (mode === "off") {
+      return "إيقاف يدوي";
+    }
     return "تلقائي";
   }
 
@@ -2831,8 +2841,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const order = ["auto", "on", "off"];
     roomState.fanMode = order[(order.indexOf(roomState.fanMode) + 1) % order.length];
-    if (roomState.fanMode === "on") roomState.fanOn = true;
-    if (roomState.fanMode === "off") roomState.fanOn = false;
+    if (roomState.fanMode === "on") {
+      roomState.fanOn = true;
+    }
+    if (roomState.fanMode === "off") {
+      roomState.fanOn = false;
+    }
     renderRoomState();
     pushRoomUpdateToBackend({ fan_mode: roomState.fanMode });
   });
@@ -2855,8 +2869,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const order = ["auto", "on", "off"];
     roomState.lightMode = order[(order.indexOf(roomState.lightMode) + 1) % order.length];
-    if (roomState.lightMode === "on") roomState.lightOn = true;
-    if (roomState.lightMode === "off") roomState.lightOn = false;
+    if (roomState.lightMode === "on") {
+      roomState.lightOn = true;
+    }
+    if (roomState.lightMode === "off") {
+      roomState.lightOn = false;
+    }
     renderRoomState();
     pushRoomUpdateToBackend({ light_mode: roomState.lightMode });
   });
@@ -3426,10 +3444,18 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       if (data.room) {
-        if (typeof data.room.temperature === "number") roomState.temperature = data.room.temperature;
-        if (typeof data.room.brightness === "number") roomState.brightness = data.room.brightness;
-        if (typeof data.room.attendance_count === "number") roomState.attendanceCount = data.room.attendance_count;
-        if (typeof data.room.total_students === "number") roomState.totalStudents = data.room.total_students;
+        if (typeof data.room.temperature === "number") {
+          roomState.temperature = data.room.temperature;
+        }
+        if (typeof data.room.brightness === "number") {
+          roomState.brightness = data.room.brightness;
+        }
+        if (typeof data.room.attendance_count === "number") {
+          roomState.attendanceCount = data.room.attendance_count;
+        }
+        if (typeof data.room.total_students === "number") {
+          roomState.totalStudents = data.room.total_students;
+        }
         if (data.room.fan_mode) {
           roomState.fanMode = data.room.fan_mode;
           roomState.fanOn = data.room.fan_mode === "on";
