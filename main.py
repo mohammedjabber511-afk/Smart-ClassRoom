@@ -23,6 +23,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    func,
+    text,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
@@ -288,6 +290,25 @@ def verify_password(password: str, stored_hash: str) -> bool:
         )
 
     return False
+
+
+def _sync_users_sequence(db: Session) -> None:
+    if not DATABASE_URL.startswith("postgresql"):
+        return
+    try:
+        db.execute(
+            text(
+                "SELECT setval("
+                "pg_get_serial_sequence('users', 'id'), "
+                "COALESCE((SELECT MAX(id) FROM users), 0) + 1, "
+                "false"
+                ")"
+            )
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"[AUTH] sequence sync skipped: {exc}")
 
 
 def create_access_token(user_id: int, role: str) -> str:
@@ -629,6 +650,11 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class ResetPasswordRequest(BaseModel):
+    email: str
+    new_password: str = Field(..., min_length=4, max_length=200)
+
+
 class RoleUpdateRequest(BaseModel):
     role: Literal["student", "teacher", "admin", "owner"]
 
@@ -750,7 +776,7 @@ def health_check():
 @app.post("/api/auth/register")
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email_clean = payload.email.strip().lower()
-    if db.query(User).filter(User.email == email_clean).first():
+    if db.query(User).filter(func.lower(func.trim(User.email)) == email_clean).first():
         raise HTTPException(status_code=400, detail="البريد الإلكتروني مسجل بالفعل")
 
     role = "owner" if db.query(User).count() == 0 else "student"
@@ -766,9 +792,22 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     except IntegrityError as exc:
         db.rollback()
         print(f"[AUTH] register IntegrityError for {email_clean}: {exc}")
-        if db.query(User).filter(User.email == email_clean).first():
+        if db.query(User).filter(func.lower(func.trim(User.email)) == email_clean).first():
             raise HTTPException(status_code=400, detail="البريد الإلكتروني مسجل بالفعل")
-        raise HTTPException(status_code=409, detail="تعارض في قاعدة البيانات أثناء إنشاء الحساب")
+        _sync_users_sequence(db)
+        retry_user = User(
+            full_name=payload.full_name.strip(),
+            email=email_clean,
+            password_hash=hash_password(payload.password),
+            role=role,
+        )
+        db.add(retry_user)
+        try:
+            db.commit()
+            user = retry_user
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="تعارض في قاعدة البيانات أثناء إنشاء الحساب")
 
     db.refresh(user)
 
@@ -779,8 +818,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 @app.post("/api/auth/login")
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    email_clean = payload.email.strip().lower()
-    user = db.query(User).filter(User.email == email_clean).first()
+    email_clean = (payload.email or "").strip().lower()
+    user = db.query(User).filter(func.lower(func.trim(User.email)) == email_clean).first()
     if not user:
         if AUTH_DEBUG:
             print(f"[AUTH] login failed: user not found ({email_clean})")
@@ -792,6 +831,22 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
     token = create_access_token(user.id, user.role)
     return {"access_token": token, "user": serialize_user(user)}
+
+
+@app.post("/api/auth/reset-password")
+def reset_password_for_owner(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner")),
+):
+    email_clean = payload.email.strip().lower()
+    target = db.query(User).filter(func.lower(func.trim(User.email)) == email_clean).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="المستخدم غير موجود")
+    target.password_hash = hash_password(payload.new_password)
+    db.commit()
+    _append_activity_log(current_user.full_name, "إعادة تعيين كلمة مرور", target.email, db)
+    return {"ok": True}
 
 
 @app.get("/api/auth/me")
