@@ -37,7 +37,7 @@ elif DATABASE_URL.startswith("postgresql://") and "+psycopg2" not in DATABASE_UR
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
 AUTH_SECRET = os.getenv("AUTH_SECRET", "change-me-in-production")
-AUTH_DEBUG = os.getenv("AUTH_DEBUG", "1").strip().lower() in {"1", "true", "yes"}
+AUTH_DEBUG = os.getenv("AUTH_DEBUG", "1").strip().lower() in {"1", "true", "yes", "on"}
 PERIOD_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8}
 MAX_ATTENDANCE_BATCH_RECORDS = 400
 
@@ -287,16 +287,17 @@ def _verify_pbkdf2_variant(pw_bytes: bytes, stored: str) -> bool:
         except Exception:
             return False
 
-    if "$" in stored:
-        try:
-            salt, digest = stored.split("$", 1)
-            for algo in ("sha256", "sha512", "sha1"):
-                for iters in (100_000, 120_000, 150_000, 260_000, 390_000, 600_000, 310_000, 10_000, 1_000):
-                    computed = hashlib.pbkdf2_hmac(algo, pw_bytes, salt.encode("utf-8"), iters)
-                    if _digest_matches(computed, digest):
-                        return True
-        except Exception:
-            return False
+    for sep in ("$", ":"):
+        if sep in stored:
+            try:
+                salt, digest = stored.split(sep, 1)
+                for algo in ("sha256", "sha512", "sha1"):
+                    for iters in (100_000, 120_000, 150_000, 260_000, 390_000, 600_000, 310_000, 10_000, 1_000):
+                        computed = hashlib.pbkdf2_hmac(algo, pw_bytes, salt.encode("utf-8"), iters)
+                        if _digest_matches(computed, digest):
+                            return True
+            except Exception:
+                pass
     return False
 
 
@@ -345,7 +346,6 @@ def verify_password(password: str, stored_hash: str) -> bool:
             except Exception:
                 pass
 
-        # هاش مباشر بدون salt (hex أو base64)
         for algo in ("sha256", "sha512", "sha1", "md5"):
             digest = hashlib.new(algo, pw_bytes).digest()
             if _digest_matches(digest, stored):
@@ -368,6 +368,8 @@ def describe_hash_format(stored_hash: str) -> str:
         return s.split("$", 1)[0]
     if "$" in s:
         return f"salt_dollar_digest(len={len(s)})"
+    if ":" in s:
+        return f"salt_colon_digest(len={len(s)})"
     if len(s) == 64 and all(c in "0123456789abcdefABCDEF" for c in s):
         return "sha256_hex"
     return f"other(len={len(s)})"
