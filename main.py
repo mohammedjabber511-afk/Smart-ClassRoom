@@ -39,10 +39,15 @@ if DATABASE_URL.startswith("postgres://"):
 elif DATABASE_URL.startswith("postgresql://") and "+psycopg2" not in DATABASE_URL:
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
-AUTH_SECRET = os.getenv("AUTH_SECRET", "change-me-in-production")
+AUTH_SECRET = os.getenv("AUTH_SECRET", "").strip()
+if not AUTH_SECRET or AUTH_SECRET == "change-me-in-production":
+    # القيمة الافتراضية القديمة معروفة لأي حد شاف الكود وممكن يزوّر بيها تسجيل دخول
+    AUTH_SECRET = hashlib.sha256(f"auth:{DATABASE_URL}".encode("utf-8")).hexdigest()
+    print("[AUTH] AUTH_SECRET is not set, using a key derived from DATABASE_URL. Set it in Railway Variables.")
 AUTH_DEBUG = os.getenv("AUTH_DEBUG", "1").strip().lower() in {"1", "true", "yes", "on"}
 PBKDF2_ITERATIONS = 100_000
 PERIOD_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8}
+STAFF_ROLES = {"owner", "admin", "teacher"}
 MAX_ATTENDANCE_BATCH_RECORDS = 400
 
 DEFAULT_ORIGINS = [
@@ -200,6 +205,7 @@ class Exam(Base):
     title = Column(String(250), nullable=False)
     description = Column(Text, nullable=True)
     questions_json = Column(Text, nullable=False)
+    duration_minutes = Column(Integer, nullable=True)
     created_by = Column(String(150), nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
@@ -241,9 +247,7 @@ def _sync_legacy_schema() -> None:
       1) تضيف أي عمود ناقص (زي forum_questions.created_at).
       2) تشيل شرط NOT NULL من أي عمود قديم مش موجود في الموديلات (زي users.is_active).
     """
-    if engine.dialect.name != "postgresql":
-        return
-
+    is_postgres = engine.dialect.name == "postgresql"
     quote = engine.dialect.identifier_preparer.quote
 
     with engine.begin() as conn:
@@ -262,9 +266,21 @@ def _sync_legacy_schema() -> None:
                     column_type = column.type.compile(dialect=engine.dialect)
                     conn.execute(text(
                         f"ALTER TABLE {quote(table.name)} "
-                        f"ADD COLUMN IF NOT EXISTS {quote(column.name)} {column_type}"
+                        f"ADD COLUMN {'IF NOT EXISTS ' if is_postgres else ''}{quote(column.name)} {column_type}"
                     ))
                     print(f"[MIGRATE] added column {table.name}.{column.name}")
+
+            if not is_postgres:
+                continue
+
+            if table.name == "daily_attendance":
+                # قيد قديم من قبل نظام الحصص: بيمنع حفظ أكتر من حصة للطالب في نفس اليوم
+                for constraint in inspector.get_unique_constraints(table.name):
+                    if set(constraint["column_names"]) == {"attendance_date", "seat_number"}:
+                        conn.execute(text(
+                            f"ALTER TABLE {quote(table.name)} DROP CONSTRAINT {quote(constraint['name'])}"
+                        ))
+                        print(f"[MIGRATE] dropped old constraint {constraint['name']}")
 
             for name, info in db_columns.items():
                 if name in table.columns.keys() or name in pk_columns:
@@ -415,6 +431,19 @@ def serialize_user(user: User) -> dict[str, Any]:
         "email": user.email,
         "role": user.role,
     }
+
+
+def _user_role(user: User) -> str:
+    return (user.role or "").strip().lower()
+
+
+def _check_media(value: Optional[str], kind: str, max_chars: int) -> Optional[str]:
+    if not value:
+        return None
+    if not value.startswith(f"data:{kind}/") or len(value) > max_chars:
+        label = "الصورة" if kind == "image" else "الملف الصوتي"
+        raise HTTPException(status_code=400, detail=f"{label}: صيغة غير صالحة أو الحجم كبير جداً")
+    return value
 
 
 def _append_activity_log(actor: str, action: str, details: str = "", db: Optional[Session] = None) -> None:
@@ -665,7 +694,7 @@ def _build_forum_payload(db: Session) -> dict[str, list[dict[str, Any]]]:
     return data
 
 
-def _build_exams_payload(db: Session) -> list[dict[str, Any]]:
+def _build_exams_payload(db: Session, include_answers: bool = True) -> list[dict[str, Any]]:
     exams = db.query(Exam).order_by(Exam.id.desc()).all()
     result = []
     for ex in exams:
@@ -673,6 +702,8 @@ def _build_exams_payload(db: Session) -> list[dict[str, Any]]:
             questions = json.loads(ex.questions_json)
         except Exception:
             questions = []
+        if not include_answers:
+            questions = [{k: v for k, v in q.items() if k != "correct_index"} for q in questions]
         result.append(
             {
                 "id": ex.id,
@@ -680,6 +711,7 @@ def _build_exams_payload(db: Session) -> list[dict[str, Any]]:
                 "title": ex.title,
                 "description": ex.description,
                 "questions": questions,
+                "duration_minutes": ex.duration_minutes,
                 "created_by": ex.created_by,
                 "created_at": ex.created_at.isoformat() if ex.created_at else None,
             }
@@ -747,8 +779,9 @@ class ForumQuestionCreate(BaseModel):
 
 class ForumReplyCreate(BaseModel):
     subject: str
-    question_index: int = Field(..., ge=0)
-    author: str
+    question_id: Optional[int] = None
+    question_index: Optional[int] = Field(default=None, ge=0)
+    author: str = ""
     is_teacher: bool = False
     text: str = ""
     image_data: Optional[str] = None
@@ -766,15 +799,12 @@ class ExamCreateRequest(BaseModel):
     title: str
     description: Optional[str] = None
     questions: list[ExamQuestionItem]
+    duration_minutes: Optional[int] = Field(default=None, ge=1, le=600)
 
 
 class GradeCreateRequest(BaseModel):
     exam_id: int
-    exam_title: str
-    subject: str
-    student_name: str
-    score: int
-    total: int
+    answers: list[Optional[int]]
 
 
 class LogsSubtabsUpdateRequest(BaseModel):
@@ -919,6 +949,11 @@ def get_state(
     current_user: User = Depends(get_current_user),
 ):
     d_clean = target_date or date.today()
+    role = _user_role(current_user)
+    # أسماء الغياب للإدارة، وللمدرس لو تبويب الغياب ظاهر له
+    can_see_attendance = role in ("owner", "admin") or (
+        role == "teacher" and _get_teacher_visible_subtabs(db)["attendance"]
+    )
     room = None
     try:
         room = recalculate_room_attendance(db, d_clean)
@@ -931,24 +966,27 @@ def get_state(
         except Exception:
             room = None
 
-    try:
-        attendance_payload = _build_daily_attendance_payload(db, d_clean, period_number)
-    except Exception as exc:
-        db.rollback()
-        print(f"[STATE] attendance payload error: {type(exc).__name__}: {exc}")
-        attendance_payload = {
-            "date": d_clean.isoformat(),
-            "period_number": period_number,
-            "periods_attendance": {},
-            "students_attendance": [],
-        }
+    attendance_payload = {"periods_attendance": {}, "students_attendance": []}
+    attendance_days = []
+    if can_see_attendance:
+        try:
+            attendance_payload = _build_daily_attendance_payload(db, d_clean, period_number)
+        except Exception as exc:
+            db.rollback()
+            print(f"[STATE] attendance payload error: {type(exc).__name__}: {exc}")
+            attendance_payload = {
+                "date": d_clean.isoformat(),
+                "period_number": period_number,
+                "periods_attendance": {},
+                "students_attendance": [],
+            }
 
-    try:
-        attendance_days = _build_attendance_days_history(db)
-    except Exception as exc:
-        db.rollback()
-        print(f"[STATE] attendance history error: {type(exc).__name__}: {exc}")
-        attendance_days = []
+        try:
+            attendance_days = _build_attendance_days_history(db)
+        except Exception as exc:
+            db.rollback()
+            print(f"[STATE] attendance history error: {type(exc).__name__}: {exc}")
+            attendance_days = []
 
     try:
         forum_payload = _build_forum_payload(db)
@@ -958,7 +996,7 @@ def get_state(
         forum_payload = {subj: [] for subj in DEFAULT_SUBJECTS}
 
     try:
-        exams_payload = _build_exams_payload(db)
+        exams_payload = _build_exams_payload(db, include_answers=role in STAFF_ROLES)
     except Exception as exc:
         db.rollback()
         print(f"[STATE] exams error: {type(exc).__name__}: {exc}")
@@ -977,6 +1015,10 @@ def get_state(
         "periods_attendance": attendance_payload["periods_attendance"],
         "students_attendance": attendance_payload["students_attendance"],
         "attendance_days": attendance_days,
+        "students": [
+            {"seat_number": st.seat_number, "full_name": st.full_name}
+            for st in db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
+        ],
         "forum": forum_payload,
         "exams": exams_payload,
     }
@@ -1141,6 +1183,9 @@ def update_user_role(
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="المستخدم غير موجود")
+    if _user_role(target) == "owner" and payload.role != "owner":
+        if db.query(User).filter(func.lower(User.role) == "owner").count() <= 1:
+            raise HTTPException(status_code=400, detail="لا يمكن تغيير دور المالك الوحيد للنظام")
     target.role = payload.role
     db.commit()
     db.refresh(target)
@@ -1157,11 +1202,11 @@ def create_forum_question(
 ):
     q = ForumQuestion(
         subject=payload.subject.strip(),
-        author=payload.author.strip() or current_user.full_name,
+        author=current_user.full_name,
         title=payload.title.strip(),
         body=payload.body.strip(),
-        image_data=payload.image_data,
-        audio_data=payload.audio_data,
+        image_data=_check_media(payload.image_data, "image", 3_000_000),
+        audio_data=_check_media(payload.audio_data, "audio", 4_500_000),
     )
     db.add(q)
     db.commit()
@@ -1175,22 +1220,33 @@ def create_forum_reply(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner", "admin", "teacher")),
 ):
-    questions = db.query(ForumQuestion).filter(ForumQuestion.subject == payload.subject).order_by(ForumQuestion.id.asc()).all()
-    if payload.question_index < 0 or payload.question_index >= len(questions):
+    target_q = None
+    if payload.question_id is not None:
+        target_q = db.query(ForumQuestion).filter(ForumQuestion.id == payload.question_id).first()
+    elif payload.question_index is not None:
+        questions = (
+            db.query(ForumQuestion)
+            .filter(ForumQuestion.subject == payload.subject)
+            .order_by(ForumQuestion.id.asc())
+            .all()
+        )
+        if payload.question_index < len(questions):
+            target_q = questions[payload.question_index]
+    if not target_q:
         raise HTTPException(status_code=404, detail="السؤال غير موجود")
-    target_q = questions[payload.question_index]
+    subject = target_q.subject
     reply = ForumReply(
         question_id=target_q.id,
-        author=payload.author.strip() or current_user.full_name,
+        author=current_user.full_name,
         is_teacher=True,
         text=payload.text.strip(),
-        image_data=payload.image_data,
-        audio_data=payload.audio_data,
+        image_data=_check_media(payload.image_data, "image", 3_000_000),
+        audio_data=_check_media(payload.audio_data, "audio", 4_500_000),
     )
     db.add(reply)
     db.commit()
     forum = _build_forum_payload(db)
-    return {"ok": True, "questions": forum.get(payload.subject, [])}
+    return {"ok": True, "questions": forum.get(subject, [])}
 
 
 @app.delete("/api/forum/questions/{question_id}")
@@ -1234,7 +1290,15 @@ def create_exam(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("owner", "teacher")),
 ):
+    if not payload.title.strip() or not payload.questions:
+        raise HTTPException(status_code=400, detail="اكتب عنوان الامتحان وسؤالاً واحداً على الأقل")
+    for number, q in enumerate(payload.questions, start=1):
+        if (not q.question_text.strip() or len(q.options) < 2
+                or not all(o.strip() for o in q.options)
+                or not 0 <= q.correct_index < len(q.options)):
+            raise HTTPException(status_code=400, detail=f"بيانات السؤال رقم {number} غير مكتملة")
     exam = Exam(
+        duration_minutes=payload.duration_minutes,
         subject=payload.subject.strip(),
         title=payload.title.strip(),
         description=payload.description.strip() if payload.description else None,
@@ -1267,33 +1331,24 @@ def create_grade(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    grade = GradeRecord(
-        exam_id=payload.exam_id,
-        exam_title=payload.exam_title.strip(),
-        subject=payload.subject.strip(),
-        student_name=payload.student_name.strip() or current_user.full_name,
-        score=payload.score,
-        total=payload.total,
+    exam = db.query(Exam).filter(Exam.id == payload.exam_id).first()
+    if not exam:
+        raise HTTPException(status_code=404, detail="الامتحان غير موجود")
+    # التصحيح هنا، عشان محدش يقدر يبعت درجة أو اسم من عنده
+    correct = [int(q.get("correct_index", 0)) for q in json.loads(exam.questions_json)]
+    score = sum(1 for i, c in enumerate(correct) if i < len(payload.answers) and payload.answers[i] == c)
+    db.add(
+        GradeRecord(
+            exam_id=exam.id,
+            exam_title=exam.title,
+            subject=exam.subject,
+            student_name=current_user.full_name,
+            score=score,
+            total=len(correct),
+        )
     )
-    db.add(grade)
     db.commit()
-    grades = db.query(GradeRecord).order_by(GradeRecord.id.desc()).all()
-    return {
-        "ok": True,
-        "grades": [
-            {
-                "id": g.id,
-                "exam_id": g.exam_id,
-                "exam_title": g.exam_title,
-                "subject": g.subject,
-                "student_name": g.student_name,
-                "score": g.score,
-                "total": g.total,
-                "submitted_at": g.submitted_at.isoformat() if g.submitted_at else None,
-            }
-            for g in grades
-        ],
-    }
+    return {"ok": True, "score": score, "total": len(correct), "correct_indexes": correct}
 
 
 # Logs Routes
@@ -1303,8 +1358,13 @@ def get_logs(
     current_user: User = Depends(require_roles("owner", "admin", "teacher")),
 ):
     teacher_visible = _get_teacher_visible_subtabs(db)
-    grades = db.query(GradeRecord).order_by(GradeRecord.id.desc()).all()
-    logs = db.query(ActivityLog).order_by(ActivityLog.id.desc()).limit(200).all()
+    is_teacher = _user_role(current_user) == "teacher"
+    grades = []
+    if not is_teacher or teacher_visible["exams_store"]:
+        grades = db.query(GradeRecord).order_by(GradeRecord.id.desc()).all()
+    logs = []
+    if not is_teacher or teacher_visible["activity"]:
+        logs = db.query(ActivityLog).order_by(ActivityLog.id.desc()).limit(200).all()
 
     return {
         "teacher_visible": teacher_visible,
