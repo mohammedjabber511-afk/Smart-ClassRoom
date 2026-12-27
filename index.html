@@ -20,7 +20,7 @@
     <nav class="nav-tabs" aria-label="أقسام الموقع">
       <button class="nav-btn active" data-page="schedule-page" type="button">الجدول والمدرسون</button>
       <button class="nav-btn" data-page="room-page" type="button">حالة الفصل</button>
-      <button class="nav-btn" data-page="students-page" type="button">الطلاب (34)</button>
+      <button class="nav-btn" data-page="students-page" type="button">الطلاب (<span class="students-count">34</span>)</button>
       <button class="nav-btn" data-page="progress-page" type="button">تقدم المنهج</button>
       <button class="nav-btn" data-page="forum-page" type="button">المنتدى والمواد</button>
       <button class="nav-btn" data-page="exams-page" type="button">الاختبارات</button>
@@ -270,8 +270,8 @@
     <section id="students-page" class="page">
       <div class="section-header">
         <div>
-          <h1>قائمة طلاب الفصل (34 طالب)</h1>
-          <p class="muted">عرض كامل للـ 34 طالب مع إمكانية البحث السريع بالرقم أو الاسم.</p>
+          <h1>قائمة طلاب الفصل (<span class="students-count">34</span> طالب)</h1>
+          <p class="muted">عرض كامل للـ <span class="students-count">34</span> طالب مع إمكانية البحث السريع بالرقم أو الاسم.</p>
         </div>
         <div class="daily-attendance-controls">
           <input
@@ -325,7 +325,7 @@
           <p class="muted">أضف سؤالك بالكتابة أو بصورة أو بتسجيل صوتي.</p>
 
           <label for="authorInput">الاسم</label>
-          <input id="authorInput" class="input-field" type="text" placeholder="اكتب اسمك" required />
+          <input id="authorInput" class="input-field" type="text" placeholder="اكتب اسمك" required readonly />
 
           <label for="questionTitleInput">عنوان السؤال</label>
           <input id="questionTitleInput" class="input-field" type="text" placeholder="مثال: استفسار عن قاعدة أو درس" required />
@@ -676,6 +676,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=18"></script>
+  <script src="script.js?v=19"></script>
 </body>
 </html>
