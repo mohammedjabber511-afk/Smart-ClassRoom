@@ -3,8 +3,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const TOKEN_STORAGE_KEY = "smart_classroom_auth_token";
   const USER_STORAGE_KEY = "smart_classroom_auth_user";
   const ACTIVE_PAGE_STORAGE_KEY = "smart_classroom_active_page";
-  const LAST_ATTENDANCE_DATE_KEY = "smart_classroom_last_attendance_date";
-  const ATTENDANCE_BATCH_SIZE = 80;
+  // الفصل كله (34 × 8 = 272 سجل) يتحفظ في طلب واحد. السيرفر بيقبل لحد 400
+  const ATTENDANCE_BATCH_SIZE = 400;
 
   const PERIODS = [
     { num: 1, label: "الحصة الأولى", shortLabel: "الحصة 1" },
@@ -284,12 +284,7 @@ document.addEventListener("DOMContentLoaded", () => {
     philosophy: { subject: "فلسفة ومنطق", teacher: "صفاء صابر", matchKeywords: ["فلسفة"] },
     french: { subject: "لغة فرنسية", teacher: "ريهام طارق", matchKeywords: ["لغة ثانية", "لغة فرنسية"] },
     german: { subject: "لغة ألمانية", teacher: "نعمة حامد", matchKeywords: ["لغة ثانية", "لغة ألمانية"] },
-    math: {
-      subject: "رياضيات",
-      teacher: "محمد منصور",
-      matchKeywords: ["رياضيات"],
-      excludeKeywords: ["تربية رياضيات", "تربية رياضية"]
-    },
+    math: { subject: "رياضيات", teacher: "محمد منصور", matchKeywords: ["رياضيات"], excludeKeywords: ["تربية رياضيات", "تربية رياضية"] },
     history: { subject: "تاريخ", teacher: "احمد عبد الباقي", matchKeywords: ["تاريخ"] },
     programming: { subject: "برمجة", teacher: "غادة أحمد", matchKeywords: ["برمجة"] },
     islamic: { subject: "تربية دينية إسلامية", teacher: "منى", matchKeywords: ["تربية دينية"] },
@@ -300,31 +295,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function getTeacherSlotsFromScheduleTable(teacherKey) {
     const info = teacherSubjectsMap[teacherKey];
-    if (!info) {
-      return [];
-    }
+    if (!info) return [];
 
-    const rows = document.querySelectorAll(".schedule-table tbody tr");
+    const rows = document.querySelectorAll("#schedule-page .schedule-table tbody tr");
     const slots = [];
 
     rows.forEach((row) => {
       const cells = row.querySelectorAll("td");
-      if (!cells.length) {
-        return;
-      }
-
+      if (!cells.length) return;
       const dayName = (row.dataset.day || cells[0].textContent || "").trim();
 
       for (let periodIdx = 1; periodIdx < cells.length; periodIdx += 1) {
         const cellText = cells[periodIdx].textContent.trim();
-        if (!cellText) {
-          continue;
-        }
-
-        if ((info.excludeKeywords || []).some((kw) => cellText.includes(kw))) {
-          continue;
-        }
-
+        if (!cellText) continue;
+        if ((info.excludeKeywords || []).some((kw) => cellText.includes(kw))) continue;
         if ((info.matchKeywords || []).some((kw) => cellText.includes(kw))) {
           const extraNote = cellText === "لغة ثانية" ? " (لغة ثانية)" : "";
           slots.push(`${dayName} — الحصة ${periodIdx}${extraNote}`);
@@ -439,7 +423,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const curriculumGrid = document.getElementById("curriculumGrid");
 
-  const subjectTabs = document.querySelectorAll(".subject-tab");
+  const subjectTabs = document.querySelectorAll("#subjectTabs .subject-tab");
   const activeSubjectHeading = document.getElementById("activeSubjectHeading");
   const questionForm = document.getElementById("questionForm");
   const authorInput = document.getElementById("authorInput");
@@ -471,7 +455,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let examsData = [];
   let gradesData = [];
   let logsEntries = [];
-  const examAttemptsById = {};
 
   let activeLogSubtab = "attendance";
   let teacherVisibleSubtabs = {
@@ -491,112 +474,55 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function extractErrorMessage(errData, fallbackText) {
-    if (!errData) {
-      return fallbackText;
-    }
-
-    if (typeof errData.detail === "string") {
-      return errData.detail;
-    }
-
+    if (!errData) return fallbackText;
+    if (typeof errData.detail === "string") return errData.detail;
     if (Array.isArray(errData.detail)) {
       const messages = errData.detail
         .map((item) => (typeof item === "string" ? item : item?.msg))
         .filter(Boolean);
-
-      if (messages.length > 0) {
-        return messages.join(" — ");
-      }
+      if (messages.length > 0) return messages.join(" — ");
     }
-
-    if (typeof errData.message === "string") {
-      return errData.message;
-    }
-
+    if (typeof errData.message === "string") return errData.message;
     return fallbackText;
   }
 
   function getCurrentRole() {
-    if (!isAuthenticated()) {
-      return "";
-    }
-
+    if (!isAuthenticated()) return "";
     return String(currentUser?.role || "").trim().toLowerCase();
   }
 
   function getRoleLabel(role) {
     const cleanRole = String(role || "").trim().toLowerCase();
-    if (cleanRole === "owner") {
-      return "مالك النظام (Owner)";
-    }
-    if (cleanRole === "admin") {
-      return "مشرف (Admin)";
-    }
-    if (cleanRole === "teacher") {
-      return "مدرس (Teacher)";
-    }
+    if (cleanRole === "owner") return "مالك النظام (Owner)";
+    if (cleanRole === "admin") return "مشرف (Admin)";
+    if (cleanRole === "teacher") return "مدرس (Teacher)";
     return "طالب (Student)";
   }
 
   function isOwnerOrAdmin() {
-    if (!isAuthenticated()) {
-      return false;
-    }
-
+    if (!isAuthenticated()) return false;
     const role = getCurrentRole();
     return role === "owner" || role === "admin";
   }
 
-  function canControlRoom() {
-    return isAuthenticated() && isOwnerOrAdmin();
-  }
-
-  function canToggleAttendance() {
-    return isAuthenticated() && isOwnerOrAdmin();
-  }
-
+  function canControlRoom() { return isAuthenticated() && isOwnerOrAdmin(); }
+  function canToggleAttendance() { return isAuthenticated() && isOwnerOrAdmin(); }
   function canReplyForum() {
-    if (!isAuthenticated()) {
-      return false;
-    }
-
+    if (!isAuthenticated()) return false;
     return ["owner", "admin", "teacher"].includes(getCurrentRole());
   }
-
-  function canDeleteForumItem() {
-    return canReplyForum();
-  }
-
+  function canDeleteForumItem() { return canReplyForum(); }
   function canCreateExam() {
-    if (!isAuthenticated()) {
-      return false;
-    }
-
+    if (!isAuthenticated()) return false;
     return ["owner", "teacher"].includes(getCurrentRole());
   }
-
-  function isOwner() {
-    return isAuthenticated() && getCurrentRole() === "owner";
-  }
-
-  function canTeacherSeeSubtab(subtabKey) {
-    return Boolean(teacherVisibleSubtabs[subtabKey]);
-  }
-
+  function isOwner() { return isAuthenticated() && getCurrentRole() === "owner"; }
+  function canTeacherSeeSubtab(subtabKey) { return Boolean(teacherVisibleSubtabs[subtabKey]); }
   function canAccessLogsTab() {
-    if (!isAuthenticated()) {
-      return false;
-    }
-
+    if (!isAuthenticated()) return false;
     const role = getCurrentRole();
-    if (role === "owner" || role === "admin") {
-      return true;
-    }
-
-    if (role === "teacher") {
-      return LOG_SUBTABS.some((st) => Boolean(teacherVisibleSubtabs[st.key]));
-    }
-
+    if (role === "owner" || role === "admin") return true;
+    if (role === "teacher") return LOG_SUBTABS.some((st) => Boolean(teacherVisibleSubtabs[st.key]));
     return false;
   }
 
@@ -637,6 +563,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentAttendanceDate = getLocalTodayISO();
   let periodsAttendanceGrid = createEmptyPeriodsGrid();
   let attendanceDaysList = [];
+  let attendanceLoadedDate = "";
   const expandedAttendanceDays = new Set();
 
   function getStudentPeriodStatuses(studentId, periodsGridObj = periodsAttendanceGrid) {
@@ -660,6 +587,15 @@ document.addEventListener("DOMContentLoaded", () => {
     return statuses;
   }
 
+  function setStudents(list) {
+    studentsData.splice(0, studentsData.length, ...list
+      .map((s) => ({ id: Number(s.seat_number), name: s.full_name, present: true, escaped: false }))
+      .sort((a, b) => a.id - b.id));
+    document.querySelectorAll(".students-count").forEach((el) => { el.textContent = studentsData.length; });
+    roomState.totalStudents = studentsData.length;
+    renderStudents(studentSearchInput.value);
+  }
+
   function syncStudentsDataWithDay() {
     studentsData.forEach((st) => {
       const pStatuses = getStudentPeriodStatuses(st.id, periodsAttendanceGrid);
@@ -673,10 +609,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateAttendanceHeaderUI() {
     const dayName = getArabicWeekdayName(currentAttendanceDate);
-    if (attendanceDayNameLabel) {
-      attendanceDayNameLabel.textContent = dayName;
-    }
-
+    if (attendanceDayNameLabel) attendanceDayNameLabel.textContent = dayName;
     if (todayDateLabel) {
       todayDateLabel.textContent = `${formatArabicFullDate(currentAttendanceDate)} (${currentAttendanceDate})`;
     }
@@ -751,19 +684,13 @@ document.addEventListener("DOMContentLoaded", () => {
   function upsertCurrentDayInHistory(dateStr) {
     const entry = buildDaySummaryFromPeriodsGrid(dateStr, periodsAttendanceGrid);
     const idx = attendanceDaysList.findIndex((item) => item.date === dateStr);
-    if (idx >= 0) {
-      attendanceDaysList[idx] = entry;
-    } else {
-      attendanceDaysList.unshift(entry);
-    }
+    if (idx >= 0) attendanceDaysList[idx] = entry;
+    else attendanceDaysList.unshift(entry);
     attendanceDaysList.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }
 
   function renderAttendanceDaysDivs() {
-    if (!attendanceDaysCardsGrid) {
-      return;
-    }
-
+    if (!attendanceDaysCardsGrid) return;
     upsertCurrentDayInHistory(currentAttendanceDate);
     attendanceDaysCardsGrid.innerHTML = "";
 
@@ -779,11 +706,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const absentList = Array.isArray(dayItem.absent_students)
         ? dayItem.absent_students
         : (dayItem.absent_names || []).map((name, idx) => ({ seat_number: idx + 1, full_name: name, periods: [] }));
-
       const escapedList = Array.isArray(dayItem.escaped_students)
         ? dayItem.escaped_students
         : (dayItem.escaped_names || []).map((name, idx) => ({ seat_number: idx + 1, full_name: name, periods: [] }));
-
       const escapedCount = typeof dayItem.escaped_count === "number" ? dayItem.escaped_count : escapedList.length;
 
       const dayDiv = document.createElement("div");
@@ -877,12 +802,8 @@ document.addEventListener("DOMContentLoaded", () => {
           promptLoginRequired();
           return;
         }
-
-        if (expandedAttendanceDays.has(dayItem.date)) {
-          expandedAttendanceDays.delete(dayItem.date);
-        } else {
-          expandedAttendanceDays.add(dayItem.date);
-        }
+        if (expandedAttendanceDays.has(dayItem.date)) expandedAttendanceDays.delete(dayItem.date);
+        else expandedAttendanceDays.add(dayItem.date);
         renderAttendanceDaysDivs();
       };
 
@@ -899,10 +820,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderPeriodsSheetTable() {
-    if (!periodsAttendanceTbody || !periodsAttendanceTfoot || !dailyAttendanceSummary) {
-      return;
-    }
-
+    if (!periodsAttendanceTbody || !periodsAttendanceTfoot || !dailyAttendanceSummary) return;
     updateAttendanceHeaderUI();
 
     const allowed = canToggleAttendance();
@@ -940,13 +858,9 @@ document.addEventListener("DOMContentLoaded", () => {
             : true;
         const status = studentStatuses[p.num];
 
-        if (status === "present") {
-          presentCountsByPeriod[p.num] += 1;
-        } else if (status === "escaped") {
-          escapedCountsByPeriod[p.num] += 1;
-        } else {
-          absentCountsByPeriod[p.num] += 1;
-        }
+        if (status === "present") presentCountsByPeriod[p.num] += 1;
+        else if (status === "escaped") escapedCountsByPeriod[p.num] += 1;
+        else absentCountsByPeriod[p.num] += 1;
 
         const cellTd = document.createElement("td");
         cellTd.className = "period-cell";
@@ -958,26 +872,15 @@ document.addEventListener("DOMContentLoaded", () => {
         let symbol = "ح";
         let stateClass = "present";
         let stateLabel = "حاضر";
-
-        if (status === "escaped") {
-          symbol = "ه";
-          stateClass = "escaped";
-          stateLabel = "هروب";
-        } else if (status === "absent") {
-          symbol = "غ";
-          stateClass = "absent";
-          stateLabel = "غائب";
-        }
+        if (status === "escaped") { symbol = "ه"; stateClass = "escaped"; stateLabel = "هروب"; }
+        else if (status === "absent") { symbol = "غ"; stateClass = "absent"; stateLabel = "غائب"; }
 
         cellBtn.className = `period-mark-btn ${stateClass}`;
         cellBtn.title = `${student.name} — ${p.label} (${stateLabel})`;
         cellBtn.textContent = symbol;
 
         cellBtn.addEventListener("click", () => {
-          if (!canToggleAttendance()) {
-            return;
-          }
-
+          if (!canToggleAttendance()) return;
           periodsAttendanceGrid[p.num][student.id] = !isPresent;
           syncStudentsDataWithDay();
           renderRoomState();
@@ -1044,10 +947,7 @@ document.addEventListener("DOMContentLoaded", () => {
       rows.push([String(st.id), st.name, ...cells]);
     });
 
-    const csvContent =
-      "\uFEFF" +
-      rows.map((row) => row.map((val) => `"${String(val).replaceAll('"', '""')}"`).join(",")).join("\n");
-
+    const csvContent = "\uFEFF" + rows.map((row) => row.map((val) => `"${String(val).replaceAll('"', '""')}"`).join(",")).join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1068,26 +968,18 @@ document.addEventListener("DOMContentLoaded", () => {
     authToken = token || "";
     currentUser = user || null;
 
-    if (authToken) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, authToken);
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
+    if (authToken) localStorage.setItem(TOKEN_STORAGE_KEY, authToken);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
 
-    if (currentUser) {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(currentUser));
-    } else {
-      localStorage.removeItem(USER_STORAGE_KEY);
-    }
+    if (currentUser) localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(currentUser));
+    else localStorage.removeItem(USER_STORAGE_KEY);
 
     syncPlatformAuthGate();
   }
 
   function authHeaders(extra = {}) {
     const headers = { ...extra };
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     return headers;
   }
 
@@ -1106,9 +998,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     LOG_SUBTABS.forEach((st) => {
       const panel = document.getElementById(`log-subpanel-${st.key}`);
-      if (panel) {
-        panel.classList.toggle("hidden", st.key !== subtabKey);
-      }
+      if (panel) panel.classList.toggle("hidden", st.key !== subtabKey);
     });
 
     if (subtabKey === "attendance") {
@@ -1127,11 +1017,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function applyLogsSubtabsVisibility() {
-    if (!isAuthenticated()) {
-      return;
+  function updateLogsNavVisibility() {
+    const hasAccess = canAccessLogsTab();
+    const logsNavBtn = document.querySelector('.nav-btn[data-page="logs-page"]');
+    if (logsNavBtn) logsNavBtn.classList.toggle("hidden", !hasAccess);
+    if (logsRestrictedBox) logsRestrictedBox.classList.toggle("hidden", hasAccess);
+    if (logsContentBox) logsContentBox.classList.toggle("hidden", !hasAccess);
+    if (!hasAccess && document.getElementById("logs-page")?.classList.contains("active")) {
+      activatePage("schedule-page", true);
     }
+    return hasAccess;
+  }
 
+  function applyLogsSubtabsVisibility() {
+    if (!isAuthenticated()) return;
     const role = getCurrentRole();
     const staffAdmin = role === "owner" || role === "admin";
     const allowedKeys = [];
@@ -1141,9 +1040,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const key = btn.dataset.logSubtab;
         const allowed = staffAdmin || (role === "teacher" && canTeacherSeeSubtab(key));
         btn.classList.toggle("hidden", !allowed);
-        if (allowed) {
-          allowedKeys.push(key);
-        }
+        if (allowed) allowedKeys.push(key);
       });
     }
 
@@ -1151,25 +1048,19 @@ document.addEventListener("DOMContentLoaded", () => {
       switchLogSubtab(allowedKeys[0]);
     } else if (allowedKeys.includes(activeLogSubtab)) {
       switchLogSubtab(activeLogSubtab);
+    } else {
+      LOG_SUBTABS.forEach((st) => document.getElementById(`log-subpanel-${st.key}`)?.classList.add("hidden"));
     }
   }
 
   function renderStudentsRolesPanelVisibility() {
     const ownerFlag = isOwner();
-    if (ownerStudentsBox) {
-      ownerStudentsBox.classList.toggle("hidden", !ownerFlag);
-    }
-
-    if (studentsRolesOwnerOnlyNote) {
-      studentsRolesOwnerOnlyNote.classList.toggle("hidden", ownerFlag);
-    }
+    if (ownerStudentsBox) ownerStudentsBox.classList.toggle("hidden", !ownerFlag);
+    if (studentsRolesOwnerOnlyNote) studentsRolesOwnerOnlyNote.classList.toggle("hidden", ownerFlag);
   }
 
   function renderLogsTeacherVisibilityControls() {
-    if (!logsTeacherVisibilityControls || !logsVisibilityCard) {
-      return;
-    }
-
+    if (!logsTeacherVisibilityControls || !logsVisibilityCard) return;
     const canManage = isOwnerOrAdmin();
     logsVisibilityCard.classList.toggle("hidden", !canManage);
     if (!canManage) {
@@ -1186,10 +1077,7 @@ document.addEventListener("DOMContentLoaded", () => {
       btn.textContent = `${st.label} للمدرس: ${isVisible ? "ظاهر" : "مخفي"}`;
 
       btn.addEventListener("click", async () => {
-        if (!isAuthenticated() || !isOwnerOrAdmin()) {
-          return;
-        }
-
+        if (!isAuthenticated() || !isOwnerOrAdmin()) return;
         teacherVisibleSubtabs = { ...teacherVisibleSubtabs, [st.key]: !isVisible };
         renderLogsTeacherVisibilityControls();
         applyRolePermissionsUI();
@@ -1268,10 +1156,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderActivityLogsList() {
-    if (!activityLogsList) {
-      return;
-    }
-
+    if (!activityLogsList) return;
     activityLogsList.innerHTML = "";
     if (!isAuthenticated() || !Array.isArray(logsEntries) || logsEntries.length === 0) {
       activityLogsList.innerHTML = `<p class="muted">لا توجد نشاطات مسجلة حتى الآن.</p>`;
@@ -1292,32 +1177,19 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function loadLogsDataFromBackend() {
-    if (!isAuthenticated() || !authToken || !canAccessLogsTab()) {
-      return;
-    }
+    if (!isAuthenticated() || !authToken || !canAccessLogsTab()) return;
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/logs`, { headers: authHeaders() });
-      if (!res.ok) {
-        return;
-      }
-
+      if (!res.ok) return;
       const data = await res.json();
       if (data.teacher_visible && typeof data.teacher_visible === "object") {
         teacherVisibleSubtabs = { ...teacherVisibleSubtabs, ...data.teacher_visible };
       }
-
-      if (Array.isArray(data.grades)) {
-        gradesData = data.grades;
-      }
-
-      if (Array.isArray(data.exams)) {
-        examsData = data.exams;
-      }
-
-      if (Array.isArray(data.logs)) {
-        logsEntries = data.logs;
-      }
+      if (Array.isArray(data.grades)) gradesData = data.grades;
+      if (Array.isArray(data.exams)) examsData = data.exams;
+      if (Array.isArray(data.logs)) logsEntries = data.logs;
+      updateLogsNavVisibility();
 
       renderLogsTeacherVisibilityControls();
       renderStoredExamsAndGrades();
@@ -1333,11 +1205,8 @@ document.addEventListener("DOMContentLoaded", () => {
           promptLoginRequired();
           return;
         }
-
         const key = btn.dataset.logSubtab;
-        if (key) {
-          switchLogSubtab(key);
-        }
+        if (key) switchLogSubtab(key);
       });
     });
   }
@@ -1352,7 +1221,6 @@ document.addEventListener("DOMContentLoaded", () => {
         img.onload = () => {
           let width = img.width;
           let height = img.height;
-
           if (width > maxSide || height > maxSide) {
             if (width >= height) {
               height = Math.round((height * maxSide) / width);
@@ -1362,11 +1230,12 @@ document.addEventListener("DOMContentLoaded", () => {
               height = maxSide;
             }
           }
-
           const canvas = document.createElement("canvas");
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
           resolve(canvas.toDataURL("image/jpeg", quality));
         };
@@ -1378,14 +1247,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function readBlobAsDataURL(blob, maxBytes = 3_200_000) {
     return new Promise((resolve, reject) => {
-      if (!blob) {
-        return reject(new Error("لا يوجد ملف صوتي"));
-      }
-
-      if (blob.size > maxBytes) {
-        return reject(new Error("حجم الملف الصوتي كبير جداً (الحد الأقصى 3 ميجابايت)"));
-      }
-
+      if (!blob) return reject(new Error("لا يوجد ملف صوتي"));
+      if (blob.size > maxBytes) return reject(new Error("حجم الملف الصوتي كبير جداً (الحد الأقصى 3 ميجابايت)"));
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("فشل قراءة الملف الصوتي"));
       reader.onload = () => resolve(String(reader.result || ""));
@@ -1417,12 +1280,10 @@ document.addEventListener("DOMContentLoaded", () => {
       clearInterval(timerInterval);
       timerInterval = null;
       secondsElapsed = 0;
-
       if (recordBtn) {
         recordBtn.textContent = "تسجيل فويس";
         recordBtn.classList.remove("recording-active");
       }
-
       if (statusEl) {
         statusEl.textContent = "";
         statusEl.classList.add("hidden");
@@ -1434,34 +1295,26 @@ document.addEventListener("DOMContentLoaded", () => {
         promptLoginRequired();
         return;
       }
-
       if (mediaRecorder && mediaRecorder.state === "recording") {
         mediaRecorder.stop();
         return;
       }
-
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         showToast("المتصفح لا يدعم تسجيل الصوت المباشر.", "error");
         return;
       }
-
       try {
         mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
         mediaRecorder = new MediaRecorder(mediaStream);
-
         mediaRecorder.ondataavailable = (event) => {
-          if (event.data && event.data.size > 0) {
-            audioChunks.push(event.data);
-          }
+          if (event.data && event.data.size > 0) audioChunks.push(event.data);
         };
-
         mediaRecorder.onstop = async () => {
           const mimeType = mediaRecorder?.mimeType || "audio/webm";
           const audioBlob = new Blob(audioChunks, { type: mimeType });
           stopStreamTracks();
           resetRecordingUI();
-
           try {
             const dataUrl = await readBlobAsDataURL(audioBlob);
             onRecorded(dataUrl);
@@ -1469,29 +1322,20 @@ document.addEventListener("DOMContentLoaded", () => {
             showToast(err.message || "تعذر حفظ التسجيل الصوتي", "error");
           }
         };
-
         mediaRecorder.start();
         secondsElapsed = 0;
-
         if (recordBtn) {
           recordBtn.textContent = "إيقاف التسجيل";
           recordBtn.classList.add("recording-active");
         }
-
         if (statusEl) {
           statusEl.textContent = `جاري التسجيل... ${formatSeconds(secondsElapsed)}`;
           statusEl.classList.remove("hidden");
         }
-
         timerInterval = setInterval(() => {
           secondsElapsed += 1;
-          if (statusEl) {
-            statusEl.textContent = `جاري التسجيل... ${formatSeconds(secondsElapsed)}`;
-          }
-
-          if (secondsElapsed >= 90 && mediaRecorder && mediaRecorder.state === "recording") {
-            mediaRecorder.stop();
-          }
+          if (statusEl) statusEl.textContent = `جاري التسجيل... ${formatSeconds(secondsElapsed)}`;
+          if (secondsElapsed >= 90 && mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
         }, 1000);
       } catch (_) {
         stopStreamTracks();
@@ -1500,10 +1344,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    if (recordBtn) {
-      recordBtn.addEventListener("click", toggleRecording);
-    }
-
+    if (recordBtn) recordBtn.addEventListener("click", toggleRecording);
     return {
       cancelIfRecording() {
         if (mediaRecorder && mediaRecorder.state === "recording") {
@@ -1527,7 +1368,6 @@ document.addEventListener("DOMContentLoaded", () => {
         questionImagePreviewWrap.classList.add("hidden");
       }
     }
-
     if (questionAudioPreviewWrap && questionAudioPreview) {
       if (questionPendingAudio) {
         questionAudioPreview.src = questionPendingAudio;
@@ -1550,17 +1390,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (questionImageInput) {
     questionImageInput.addEventListener("change", async (e) => {
-      if (!isAuthenticated()) {
-        questionImageInput.value = "";
-        promptLoginRequired();
-        return;
-      }
-
+      if (!isAuthenticated()) { questionImageInput.value = ""; promptLoginRequired(); return; }
       const file = e.target.files?.[0];
-      if (!file) {
-        return;
-      }
-
+      if (!file) return;
       try {
         questionPendingImage = await compressImageFileToDataURL(file);
         updateQuestionMediaPreviews();
@@ -1574,17 +1406,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (questionAudioFileInput) {
     questionAudioFileInput.addEventListener("change", async (e) => {
-      if (!isAuthenticated()) {
-        questionAudioFileInput.value = "";
-        promptLoginRequired();
-        return;
-      }
-
+      if (!isAuthenticated()) { questionAudioFileInput.value = ""; promptLoginRequired(); return; }
       const file = e.target.files?.[0];
-      if (!file) {
-        return;
-      }
-
+      if (!file) return;
       try {
         questionPendingAudio = await readBlobAsDataURL(file);
         updateQuestionMediaPreviews();
@@ -1598,11 +1422,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (removeQuestionImageBtn) {
     removeQuestionImageBtn.addEventListener("click", () => {
-      if (!isAuthenticated()) {
-        promptLoginRequired();
-        return;
-      }
-
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
       questionPendingImage = "";
       updateQuestionMediaPreviews();
     });
@@ -1610,11 +1430,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (removeQuestionAudioBtn) {
     removeQuestionAudioBtn.addEventListener("click", () => {
-      if (!isAuthenticated()) {
-        promptLoginRequired();
-        return;
-      }
-
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
       questionPendingAudio = "";
       updateQuestionMediaPreviews();
     });
@@ -1659,7 +1475,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!res.ok) {
           throw new Error(extractErrorMessage(data, `تعذر حفظ الغياب (HTTP ${res.status})`));
         }
-
         lastData = data;
       } catch (err) {
         if (err?.name === "AbortError") {
@@ -1674,52 +1489,20 @@ document.addEventListener("DOMContentLoaded", () => {
     return lastData;
   }
 
-  async function resetAllStudentsPresentForNewDay(dateStr) {
-    if (!isAuthenticated()) {
-      return;
-    }
+  // يوم جديد = جدول فاضي ثم تحميل المحفوظ من السيرفر. مفيش أي كتابة على السيرفر هنا
+  function checkDayRolloverAndSync() {
+    if (!isAuthenticated()) return false;
+    const today = getLocalTodayISO();
+    if (currentAttendanceDate === today) return false;
 
-    currentAttendanceDate = dateStr;
-    localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, dateStr);
+    currentAttendanceDate = today;
     periodsAttendanceGrid = createEmptyPeriodsGrid();
     syncStudentsDataWithDay();
-
     renderRoomState();
     renderPeriodsSheetTable();
     renderAttendanceDaysDivs();
-
-    if (canToggleAttendance() && authToken) {
-      try {
-        const data = await saveAttendanceRecordsInBatches(dateStr, buildAllPeriodRecordsPayload());
-        if (data && Array.isArray(data.days)) {
-          attendanceDaysList = data.days;
-          renderAttendanceDaysDivs();
-        }
-      } catch (_) {}
-    }
-  }
-
-  function checkDayRolloverAndSync() {
-    if (!isAuthenticated()) {
-      return;
-    }
-
-    const actualToday = getLocalTodayISO();
-    const savedLastDate = localStorage.getItem(LAST_ATTENDANCE_DATE_KEY);
-
-    if (!savedLastDate) {
-      localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, actualToday);
-      currentAttendanceDate = actualToday;
-      updateAttendanceHeaderUI();
-      return;
-    }
-
-    if (savedLastDate !== actualToday) {
-      resetAllStudentsPresentForNewDay(actualToday);
-    } else {
-      currentAttendanceDate = actualToday;
-      updateAttendanceHeaderUI();
-    }
+    syncWithBackend();
+    return true;
   }
 
   setInterval(() => {
@@ -1734,10 +1517,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (markAllPresentBtn) {
     markAllPresentBtn.addEventListener("click", () => {
-      if (!canToggleAttendance()) {
-        return;
-      }
-
+      if (!canToggleAttendance()) return;
       periodsAttendanceGrid = createEmptyPeriodsGrid();
       syncStudentsDataWithDay();
       renderRoomState();
@@ -1748,11 +1528,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (saveDailyAttendanceBtn) {
     saveDailyAttendanceBtn.addEventListener("click", async () => {
-      if (!canToggleAttendance()) {
+      if (!canToggleAttendance()) return;
+
+      if (checkDayRolloverAndSync()) {
+        showToast("بدأ يوم جديد. راجع الغياب ثم اضغط حفظ مرة أخرى.", "info");
         return;
       }
-
-      checkDayRolloverAndSync();
+      if (attendanceLoadedDate !== currentAttendanceDate) {
+        showToast("لم يتم تحميل غياب اليوم من السيرفر، حدّث الصفحة قبل الحفظ.", "error");
+        return;
+      }
       saveDailyAttendanceBtn.disabled = true;
       const originalText = saveDailyAttendanceBtn.textContent;
       saveDailyAttendanceBtn.textContent = "جاري الحفظ...";
@@ -1763,12 +1548,9 @@ document.addEventListener("DOMContentLoaded", () => {
           buildAllPeriodRecordsPayload()
         );
 
-        localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, currentAttendanceDate);
-
         if (data && Array.isArray(data.days)) {
           attendanceDaysList = data.days;
         }
-
         if (data && data.room && typeof data.room.attendance_count === "number") {
           roomState.attendanceCount = data.room.attendance_count;
           renderRoomState();
@@ -1789,17 +1571,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function applyRolePermissionsUI() {
     const loggedIn = isAuthenticated();
-
     if (loggedIn && currentUser) {
       currentUserBadge.textContent = `${currentUser.full_name} • ${getRoleLabel(currentUser.role)}`;
       currentUserBadge.classList.remove("hidden");
       openLoginBtn.classList.add("hidden");
       openSignupBtn.classList.add("hidden");
       logoutBtn.classList.remove("hidden");
-
-      if (authorInput && !authorInput.value.trim()) {
-        authorInput.value = currentUser.full_name;
-      }
+      if (authorInput) authorInput.value = currentUser.full_name;
     } else {
       saveAuthSession("", null);
       currentUserBadge.textContent = "";
@@ -1812,44 +1590,17 @@ document.addEventListener("DOMContentLoaded", () => {
     syncPlatformAuthGate();
 
     const roomAllowed = canControlRoom();
-    if (roomControlsGrid) {
-      roomControlsGrid.classList.toggle("hidden", !roomAllowed);
-    }
-
+    if (roomControlsGrid) roomControlsGrid.classList.toggle("hidden", !roomAllowed);
     toggleFanBtn.disabled = !roomAllowed;
     fanModeBtn.disabled = !roomAllowed;
     toggleLightBtn.disabled = !roomAllowed;
     lightModeBtn.disabled = !roomAllowed;
 
-    if (markAllPresentBtn) {
-      markAllPresentBtn.classList.toggle("hidden", !canToggleAttendance());
-    }
+    if (markAllPresentBtn) markAllPresentBtn.classList.toggle("hidden", !canToggleAttendance());
+    if (saveDailyAttendanceBtn) saveDailyAttendanceBtn.classList.toggle("hidden", !canToggleAttendance());
+    if (examCreatorBox) examCreatorBox.classList.toggle("hidden", !canCreateExam());
 
-    if (saveDailyAttendanceBtn) {
-      saveDailyAttendanceBtn.classList.toggle("hidden", !canToggleAttendance());
-    }
-
-    if (examCreatorBox) {
-      examCreatorBox.classList.toggle("hidden", !canCreateExam());
-    }
-
-    const logsNavBtn = document.querySelector('.nav-btn[data-page="logs-page"]');
-    const hasLogsAccess = canAccessLogsTab();
-    if (logsNavBtn) {
-      logsNavBtn.classList.toggle("hidden", !hasLogsAccess);
-    }
-
-    if (logsRestrictedBox) {
-      logsRestrictedBox.classList.toggle("hidden", hasLogsAccess);
-    }
-
-    if (logsContentBox) {
-      logsContentBox.classList.toggle("hidden", !hasLogsAccess);
-    }
-
-    if (!hasLogsAccess && document.getElementById("logs-page")?.classList.contains("active")) {
-      activatePage("schedule-page", true);
-    }
+    const hasLogsAccess = updateLogsNavVisibility();
 
     renderStudentsRolesPanelVisibility();
 
@@ -1858,7 +1609,6 @@ document.addEventListener("DOMContentLoaded", () => {
       applyLogsSubtabsVisibility();
       loadLogsDataFromBackend();
     }
-
     if (loggedIn && isOwner()) {
       loadOwnerDbStudents();
       loadOwnerUsers();
@@ -1873,25 +1623,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function loadOwnerDbStudents() {
-    if (!isOwner() || !ownerDbStudentsList) {
-      return;
-    }
-
+    if (!isOwner() || !ownerDbStudentsList) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/students`, { headers: authHeaders() });
-      if (!res.ok) {
-        return;
-      }
-
+      if (!res.ok) return;
       const data = await res.json();
       const list = Array.isArray(data.students) ? data.students : [];
       ownerDbStudentsList.innerHTML = "";
-
       if (list.length === 0) {
         ownerDbStudentsList.innerHTML = `<li class="muted">لا توجد سجلات طلاب إضافية في قاعدة البيانات بعد.</li>`;
         return;
       }
-
       list.forEach((st) => {
         const li = document.createElement("li");
         li.textContent = `#${st.seat_number} — ${st.full_name}${st.email ? ` (${st.email})` : ""}`;
@@ -1901,16 +1643,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function loadOwnerUsers() {
-    if (!isOwner() || !ownerUsersRoleList) {
-      return;
-    }
-
+    if (!isOwner() || !ownerUsersRoleList) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/owner/users`, { headers: authHeaders() });
-      if (!res.ok) {
-        return;
-      }
-
+      if (!res.ok) return;
       const data = await res.json();
       const users = Array.isArray(data.users) ? data.users : [];
       ownerUsersRoleList.innerHTML = "";
@@ -1918,7 +1654,6 @@ document.addEventListener("DOMContentLoaded", () => {
       users.forEach((u) => {
         const li = document.createElement("li");
         li.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;";
-
         const infoSpan = document.createElement("span");
         infoSpan.textContent = `${u.full_name} (${u.email}) — الدور الحالي: ${getRoleLabel(u.role)}`;
 
@@ -1928,14 +1663,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const select = document.createElement("select");
         select.className = "input-field";
         select.style.cssText = "width:auto;margin-bottom:0;";
-
         ["student", "teacher", "admin", "owner"].forEach((roleVal) => {
           const opt = document.createElement("option");
           opt.value = roleVal;
           opt.textContent = roleVal;
-          if (String(u.role || "").trim().toLowerCase() === roleVal) {
-            opt.selected = true;
-          }
+          if (String(u.role || "").trim().toLowerCase() === roleVal) opt.selected = true;
           select.appendChild(opt);
         });
 
@@ -1943,27 +1675,20 @@ document.addEventListener("DOMContentLoaded", () => {
         saveBtn.type = "button";
         saveBtn.className = "btn btn-primary";
         saveBtn.textContent = "حفظ الدور";
-
         saveBtn.addEventListener("click", async () => {
-          if (!isOwner()) {
-            return;
-          }
-
+          if (!isOwner()) return;
           try {
             const patchRes = await fetch(`${API_BASE_URL}/api/owner/users/${u.id}/role`, {
               method: "PATCH",
               headers: authHeaders({ "Content-Type": "application/json" }),
               body: JSON.stringify({ role: select.value })
             });
-
             const patchData = await patchRes.json().catch(() => ({}));
             if (!patchRes.ok) {
               showToast(extractErrorMessage(patchData, "تعذر تحديث الدور"), "error");
               return;
             }
-
             showToast("تم تحديث دور المستخدم بنجاح", "success");
-
             if (currentUser && currentUser.id === u.id && patchData.user) {
               saveAuthSession(authToken, patchData.user);
               applyRolePermissionsUI();
@@ -1989,91 +1714,58 @@ document.addEventListener("DOMContentLoaded", () => {
       applyRolePermissionsUI();
       return;
     }
-
     try {
       const res = await fetch(`${API_BASE_URL}/api/auth/me`, { headers: authHeaders() });
-      if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
         saveAuthSession("", null);
-        applyRolePermissionsUI();
-        return;
-      }
-
-      const data = await res.json();
-      if (data && data.user) {
-        saveAuthSession(authToken, data.user);
-      } else {
-        saveAuthSession("", null);
+      } else if (res.ok) {
+        const data = await res.json();
+        if (data && data.user) saveAuthSession(authToken, data.user);
       }
     } catch (_) {
-      saveAuthSession("", null);
+      // مشكلة شبكة مؤقتة: نسيب الجلسة زي ما هي
     }
-
     applyRolePermissionsUI();
   }
 
   function openModal(modalEl) {
-    if (!modalEl) {
-      return;
-    }
-
+    if (!modalEl) return;
     if (!isAuthenticated() && modalEl !== loginModal && modalEl !== signupModal) {
       promptLoginRequired();
       return;
     }
-
     if (modalEl === loginModal || modalEl === signupModal) {
       raiseAuthModalsAboveGate();
       modalEl.style.display = "flex";
     }
-
     modalEl.classList.remove("hidden");
   }
 
   function closeModal(modalEl) {
-    if (!modalEl) {
-      return;
-    }
-
+    if (!modalEl) return;
     modalEl.classList.add("hidden");
-    if (modalEl === loginModal || modalEl === signupModal) {
-      modalEl.style.display = "none";
-    }
+    if (modalEl === loginModal || modalEl === signupModal) modalEl.style.display = "none";
   }
 
-  openLoginBtn.addEventListener("click", () => {
-    loginErrorMsg.textContent = "";
-    openModal(loginModal);
-  });
-
+  openLoginBtn.addEventListener("click", () => { loginErrorMsg.textContent = ""; openModal(loginModal); });
   closeLoginModal.addEventListener("click", () => closeModal(loginModal));
-
-  openSignupBtn.addEventListener("click", () => {
-    signupErrorMsg.textContent = "";
-    openModal(signupModal);
-  });
-
+  openSignupBtn.addEventListener("click", () => { signupErrorMsg.textContent = ""; openModal(signupModal); });
   closeSignupModal.addEventListener("click", () => closeModal(signupModal));
 
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     loginErrorMsg.textContent = "";
-
     try {
       const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: loginEmailInput.value.trim(),
-          password: loginPasswordInput.value
-        })
+        body: JSON.stringify({ email: loginEmailInput.value.trim(), password: loginPasswordInput.value })
       });
-
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         loginErrorMsg.textContent = extractErrorMessage(data, "بيانات الدخول غير صحيحة");
         return;
       }
-
       saveAuthSession(data.access_token, data.user);
       loginForm.reset();
       closeModal(loginModal);
@@ -2088,7 +1780,6 @@ document.addEventListener("DOMContentLoaded", () => {
   signupForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     signupErrorMsg.textContent = "";
-
     try {
       const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
         method: "POST",
@@ -2099,13 +1790,11 @@ document.addEventListener("DOMContentLoaded", () => {
           password: signupPasswordInput.value
         })
       });
-
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         signupErrorMsg.textContent = extractErrorMessage(data, "تعذر إنشاء الحساب");
         return;
       }
-
       saveAuthSession(data.access_token, data.user);
       signupForm.reset();
       closeModal(signupModal);
@@ -2119,24 +1808,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
   logoutBtn.addEventListener("click", async () => {
     try {
-      await fetch(`${API_BASE_URL}/api/auth/logout`, {
-        method: "POST",
-        headers: authHeaders()
-      });
+      await fetch(`${API_BASE_URL}/api/auth/logout`, { method: "POST", headers: authHeaders() });
     } catch (_) {}
-
     saveAuthSession("", null);
-    applyRolePermissionsUI();
-    showToast("تم تسجيل الخروج.", "info");
+    // إعادة التحميل بتمسح بيانات المستخدم السابق من الذاكرة (درجاته، السجلات، ...)
+    localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+    window.location.reload();
   });
 
   if (ownerAddStudentForm) {
     ownerAddStudentForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!isOwner()) {
-        return;
-      }
-
+      if (!isOwner()) return;
       try {
         const res = await fetch(`${API_BASE_URL}/api/students`, {
           method: "POST",
@@ -2148,14 +1831,18 @@ document.addEventListener("DOMContentLoaded", () => {
             is_present: true
           })
         });
-
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           showToast(extractErrorMessage(data, "تعذر إضافة الطالب"), "error");
           return;
         }
-
         ownerAddStudentForm.reset();
+        if (data.student) {
+          setStudents([...studentsData.map((st) => ({ seat_number: st.id, full_name: st.name })), data.student]);
+          syncStudentsDataWithDay();
+          renderRoomState();
+          renderPeriodsSheetTable();
+        }
         loadOwnerDbStudents();
         showToast("تمت إضافة الطالب بنجاح", "success");
       } catch (_) {
@@ -2163,6 +1850,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
+
+  const examDurationInput = document.getElementById("examDurationInput");
 
   function createDraftQuestionBlock(index) {
     const block = document.createElement("div");
@@ -2189,84 +1878,52 @@ document.addEventListener("DOMContentLoaded", () => {
         <option value="3">الاختيار 4</option>
       </select>
     `;
-
     const removeBtn = block.querySelector(".remove-draft-q-btn");
     if (removeBtn) {
       removeBtn.addEventListener("click", () => {
-        if (!isAuthenticated()) {
-          promptLoginRequired();
-          return;
-        }
-
+        if (!isAuthenticated()) { promptLoginRequired(); return; }
         if (!examDraftQuestionsContainer || examDraftQuestionsContainer.children.length <= 1) {
           showToast("يجب أن يحتوي الامتحان على سؤال واحد على الأقل", "error");
           return;
         }
-
         block.remove();
         refreshDraftQuestionNumbers();
       });
     }
-
     return block;
   }
 
   function refreshDraftQuestionNumbers() {
-    if (!examDraftQuestionsContainer) {
-      return;
-    }
-
+    if (!examDraftQuestionsContainer) return;
     Array.from(examDraftQuestionsContainer.children).forEach((child, idx) => {
       const labelEl = child.querySelector("strong");
-      if (labelEl) {
-        labelEl.textContent = `سؤال #${idx + 1}`;
-      }
+      if (labelEl) labelEl.textContent = `سؤال #${idx + 1}`;
     });
   }
 
   function initExamDraftForm() {
-    if (!examDraftQuestionsContainer) {
-      return;
-    }
-
+    if (!examDraftQuestionsContainer) return;
     examDraftQuestionsContainer.innerHTML = "";
     examDraftQuestionsContainer.appendChild(createDraftQuestionBlock(1));
   }
 
   if (addExamQuestionBtn && examDraftQuestionsContainer) {
     addExamQuestionBtn.addEventListener("click", () => {
-      if (!isAuthenticated()) {
-        promptLoginRequired();
-        return;
-      }
-
-      examDraftQuestionsContainer.appendChild(
-        createDraftQuestionBlock(examDraftQuestionsContainer.children.length + 1)
-      );
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
+      examDraftQuestionsContainer.appendChild(createDraftQuestionBlock(examDraftQuestionsContainer.children.length + 1));
     });
   }
 
   if (createExamForm) {
     createExamForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!isAuthenticated()) {
-        promptLoginRequired();
-        return;
-      }
-
-      if (!canCreateExam()) {
-        showToast("إضافة الامتحانات متاحة لرتبة Owner والمدرس فقط", "error");
-        return;
-      }
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
+      if (!canCreateExam()) { showToast("إضافة الامتحانات متاحة لرتبة Owner والمدرس فقط", "error"); return; }
 
       const subject = examSubjectSelect ? examSubjectSelect.value : "لغة عربية";
       const title = examTitleInput ? examTitleInput.value.trim() : "";
       const description = examDescriptionInput ? examDescriptionInput.value.trim() : "";
-
-      if (!title) {
-        showToast("اكتب عنوان الامتحان", "error");
-        return;
-      }
+      if (!title) { showToast("اكتب عنوان الامتحان", "error"); return; }
 
       const questionBlocks = examDraftQuestionsContainer
         ? Array.from(examDraftQuestionsContainer.querySelectorAll(".draft-exam-question"))
@@ -2276,20 +1933,22 @@ document.addEventListener("DOMContentLoaded", () => {
       for (let i = 0; i < questionBlocks.length; i += 1) {
         const block = questionBlocks[i];
         const qText = (block.querySelector(".draft-q-text")?.value || "").trim();
-        const options = Array.from(block.querySelectorAll(".draft-q-opt"))
-          .map((inp) => inp.value.trim())
-          .filter(Boolean);
+        const inputs = Array.from(block.querySelectorAll(".draft-q-opt")).map((inp) => inp.value.trim());
+        const options = inputs.filter(Boolean);
         const rawCorrectIndex = Number(block.querySelector(".draft-q-correct")?.value || 0);
-
         if (!qText || options.length < 2) {
           showToast(`تأكد من كتابة نص السؤال #${i + 1} واختيارين على الأقل`, "error");
           return;
         }
-
+        if (!inputs[rawCorrectIndex]) {
+          showToast(`السؤال #${i + 1}: الاختيار المحدد كإجابة صحيحة فارغ`, "error");
+          return;
+        }
         questionsPayload.push({
           question_text: qText,
           options,
-          correct_index: rawCorrectIndex >= 0 && rawCorrectIndex < options.length ? rawCorrectIndex : 0
+          // ترتيب الإجابة الصحيحة بعد حذف الخانات الفاضية
+          correct_index: inputs.slice(0, rawCorrectIndex).filter(Boolean).length
         });
       }
 
@@ -2301,30 +1960,21 @@ document.addEventListener("DOMContentLoaded", () => {
             subject,
             title,
             description: description || null,
+            duration_minutes: Number(examDurationInput?.value) || 30,
             questions: questionsPayload
           })
         });
-
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           showToast(extractErrorMessage(data, "تعذر نشر الامتحان"), "error");
           return;
         }
+        if (Array.isArray(data.exams)) examsData = data.exams;
+        else if (data.exam) examsData.unshift(data.exam);
 
-        if (Array.isArray(data.exams)) {
-          examsData = data.exams;
-        } else if (data.exam) {
-          examsData.unshift(data.exam);
-        }
-
-        if (examTitleInput) {
-          examTitleInput.value = "";
-        }
-
-        if (examDescriptionInput) {
-          examDescriptionInput.value = "";
-        }
-
+        if (examTitleInput) examTitleInput.value = "";
+        if (examDescriptionInput) examDescriptionInput.value = "";
+        if (examDurationInput) examDurationInput.value = "30";
         initExamDraftForm();
         renderExams();
         renderStoredExamsAndGrades();
@@ -2336,247 +1986,207 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  const examPlayerState = {
-    exam: null,
-    currentIndex: 0,
-    answers: {},
-    submittedResult: null
-  };
+  const examSessionsById = {};
+  const examPlayerState = { exam: null, session: null, currentIndex: 0 };
+  const OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 
-  function ensureExamPlayerModal() {
-    let modal = document.getElementById("examPlayerModal");
-    if (modal) {
-      return modal;
+  const examPlayerModal = document.getElementById("examPlayerModal");
+  const examPlayerTitle = document.getElementById("examPlayerTitle");
+  const examPlayerMeta = document.getElementById("examPlayerMeta");
+  const examTimerBadge = document.getElementById("examTimerBadge");
+  const examProgressFill = document.getElementById("examProgressFill");
+  const examStatusBar = document.getElementById("examQuestionStatusBar");
+  const examQuestionText = document.getElementById("examCurrentQuestionText");
+  const examOptionsList = document.getElementById("examCurrentOptionsList");
+  const examNavigatorGrid = document.getElementById("examNavigatorGrid");
+  const examPrevBtn = document.getElementById("examPrevBtn");
+  const examNextBtn = document.getElementById("examNextBtn");
+  const examSubmitBtn = document.getElementById("examSubmitBtn");
+
+  function updateExamTimer() {
+    const { session } = examPlayerState;
+    if (!session) return;
+    const running = Boolean(session.deadline && !session.result);
+    examTimerBadge.classList.toggle("hidden", !running);
+    if (!running) return;
+
+    const secondsLeft = Math.max(0, Math.ceil((session.deadline - Date.now()) / 1000));
+    examTimerBadge.textContent = formatSeconds(secondsLeft);
+    if (secondsLeft === 0 && !session.expired) {
+      session.expired = true;
+      showToast("انتهى وقت الاختبار، جاري تسليم إجاباتك.", "info");
+      submitExamPlayerAnswers();
     }
-
-    modal = document.createElement("div");
-    modal.id = "examPlayerModal";
-    modal.className = "exam-player-modal hidden";
-    modal.setAttribute("role", "dialog");
-    modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `
-      <div class="modal-card exam-player-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-          <div>
-            <h3 id="examPlayerTitle" style="margin:0;"></h3>
-            <div id="examPlayerMeta" class="muted" style="font-size:0.9rem;"></div>
-          </div>
-          <button type="button" id="closeExamPlayerBtn" class="btn btn-secondary btn-sm">إغلاق</button>
-        </div>
-        <div class="exam-player-layout">
-          <div>
-            <div id="examPlayerQuestionBox" class="question-card" style="margin:0;"></div>
-            <div class="exam-player-actions">
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" id="prevExamQuestionBtn" class="btn btn-secondary">السؤال السابق</button>
-                <button type="button" id="nextExamQuestionBtn" class="btn btn-secondary">السؤال التالي</button>
-              </div>
-              <button type="button" id="submitExamPlayerBtn" class="btn btn-primary">تسليم الاختبار</button>
-            </div>
-            <div id="examPlayerResultBox" style="margin-top:12px;"></div>
-          </div>
-          <aside class="exam-nav-sidebar">
-            <strong style="display:block;margin-bottom:6px;">أسئلة الاختبار</strong>
-            <div id="examQuestionNavGrid" class="exam-q-grid"></div>
-          </aside>
-        </div>
-      </div>
-    `;
-
-    document.body.appendChild(modal);
-
-    modal.addEventListener("click", (e) => {
-      if (e.target === modal) {
-        closeModal(modal);
-      }
-    });
-
-    document.getElementById("closeExamPlayerBtn").addEventListener("click", () => closeModal(modal));
-
-    document.getElementById("prevExamQuestionBtn").addEventListener("click", () => {
-      if (examPlayerState.currentIndex > 0) {
-        examPlayerState.currentIndex -= 1;
-        renderExamPlayer();
-      }
-    });
-
-    document.getElementById("nextExamQuestionBtn").addEventListener("click", () => {
-      const total = examPlayerState.exam?.questions?.length || 0;
-      if (examPlayerState.currentIndex < total - 1) {
-        examPlayerState.currentIndex += 1;
-        renderExamPlayer();
-      }
-    });
-
-    document.getElementById("submitExamPlayerBtn").addEventListener("click", submitExamPlayerAnswers);
-    return modal;
   }
 
   function renderExamPlayer() {
-    const exam = examPlayerState.exam;
-    if (!exam) {
-      return;
-    }
-
+    const { exam, session } = examPlayerState;
+    if (!exam || !session) return;
     const questions = Array.isArray(exam.questions) ? exam.questions : [];
     const idx = Math.max(0, Math.min(examPlayerState.currentIndex, questions.length - 1));
     examPlayerState.currentIndex = idx;
 
-    document.getElementById("examPlayerTitle").textContent = exam.title || "اختبار";
-    document.getElementById("examPlayerMeta").textContent =
-      `المادة: ${exam.subject || ""} • بواسطة: ${exam.created_by || "مدرس"} • عدد الأسئلة: ${questions.length}`;
+    const question = questions[idx] || {};
+    const options = Array.isArray(question.options) ? question.options : [];
+    const chosen = session.answers[idx];
+    const result = session.result;
+    const correct = result ? result.correct[idx] : undefined;
+    const locked = Boolean(result || session.expired || session.submitting);
+    const answeredCount = Object.keys(session.answers).length;
 
-    const navGrid = document.getElementById("examQuestionNavGrid");
-    navGrid.innerHTML = "";
+    examPlayerTitle.textContent = exam.title || "اختبار";
+    examPlayerMeta.textContent =
+      `المادة: ${exam.subject || ""} • بواسطة: ${exam.created_by || "مدرس"} • أجبت ${answeredCount} من ${questions.length}` +
+      (result ? ` • نتيجتك: ${result.score} من ${result.total}` : "");
+    examProgressFill.style.width = `${questions.length ? (answeredCount / questions.length) * 100 : 0}%`;
 
+    examStatusBar.className = "exam-status-banner";
+    if (result) {
+      const isRight = chosen === correct;
+      examStatusBar.classList.add(isRight ? "correct" : "wrong");
+      examStatusBar.textContent = isRight ? "إجابة صحيحة" : chosen === undefined ? "لم تتم الإجابة" : "إجابة خاطئة";
+    } else {
+      examStatusBar.textContent = `السؤال ${idx + 1} من ${questions.length}`;
+    }
+    examQuestionText.textContent = question.question_text || "";
+
+    examOptionsList.innerHTML = "";
+    options.forEach((optionText, optionIndex) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "exam-option-btn";
+      btn.disabled = locked;
+      if (result && optionIndex === correct) btn.classList.add("correct");
+      else if (result && optionIndex === chosen) btn.classList.add("wrong");
+      else if (optionIndex === chosen) btn.classList.add("selected");
+      btn.setAttribute("aria-pressed", String(optionIndex === chosen));
+
+      const letter = document.createElement("span");
+      letter.className = "exam-option-letter";
+      letter.textContent = OPTION_LETTERS[optionIndex] || String(optionIndex + 1);
+      const label = document.createElement("span");
+      label.textContent = optionText;
+      btn.append(letter, label);
+
+      btn.addEventListener("click", () => {
+        session.answers[idx] = optionIndex;
+        renderExamPlayer();
+      });
+      examOptionsList.appendChild(btn);
+    });
+
+    examNavigatorGrid.innerHTML = "";
     questions.forEach((_, qIdx) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "exam-q-nav-btn";
-
-      if (qIdx === idx) {
-        btn.classList.add("current");
-      } else if (examPlayerState.answers[qIdx] !== undefined) {
-        btn.classList.add("answered");
-      }
-
+      btn.className = "exam-nav-num";
+      if (result && session.answers[qIdx] !== result.correct[qIdx]) btn.classList.add("wrong");
+      else if (session.answers[qIdx] !== undefined) btn.classList.add("answered");
+      if (qIdx === idx) btn.classList.add("current");
       btn.textContent = String(qIdx + 1);
-      btn.addEventListener("click", () => {
-        examPlayerState.currentIndex = qIdx;
-        renderExamPlayer();
-      });
-      navGrid.appendChild(btn);
+      btn.addEventListener("click", () => { examPlayerState.currentIndex = qIdx; renderExamPlayer(); });
+      examNavigatorGrid.appendChild(btn);
     });
 
-    const q = questions[idx];
-    const qBox = document.getElementById("examPlayerQuestionBox");
-    const opts = Array.isArray(q?.options) ? q.options : [];
-    const selectedOpt = examPlayerState.answers[idx];
-
-    qBox.innerHTML = `
-      <div style="font-weight:700;margin-bottom:12px;">${idx + 1}. ${escapeHTML(q?.question_text || "")}</div>
-      <div>
-        ${opts
-          .map(
-            (optText, oIdx) => `
-          <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;cursor:pointer;">
-            <input type="radio" name="player_q_${idx}" value="${oIdx}" ${Number(selectedOpt) === oIdx ? "checked" : ""} />
-            <span>${escapeHTML(optText)}${examPlayerState.submittedResult && Number(q.correct_index) === oIdx ? " — (إجابة صحيحة)" : ""}</span>
-          </label>
-        `
-          )
-          .join("")}
-      </div>
-    `;
-
-    qBox.querySelectorAll(`input[name="player_q_${idx}"]`).forEach((radio) => {
-      radio.addEventListener("change", (e) => {
-        examPlayerState.answers[idx] = Number(e.target.value);
-        renderExamPlayer();
-      });
-    });
-
-    document.getElementById("prevExamQuestionBtn").disabled = idx === 0;
-    document.getElementById("nextExamQuestionBtn").disabled = idx >= questions.length - 1;
-
-    const resultBox = document.getElementById("examPlayerResultBox");
-    resultBox.innerHTML = examPlayerState.submittedResult
-      ? `<div class="reply-item teacher-reply"><strong>نتيجتك: ${examPlayerState.submittedResult.score} من ${examPlayerState.submittedResult.total}</strong></div>`
-      : "";
+    examPrevBtn.disabled = idx === 0;
+    examNextBtn.disabled = idx >= questions.length - 1;
+    examSubmitBtn.classList.toggle("hidden", Boolean(result));
+    examSubmitBtn.disabled = session.submitting;
+    examSubmitBtn.textContent = session.submitting ? "جاري التسليم..." : "تسليم الاختبار";
+    updateExamTimer();
   }
 
   async function submitExamPlayerAnswers() {
-    const exam = examPlayerState.exam;
-    if (!exam || !isAuthenticated()) {
-      return;
-    }
-
+    const { exam, session } = examPlayerState;
+    if (!exam || !session || session.result || session.submitting || !isAuthenticated()) return;
     const questions = Array.isArray(exam.questions) ? exam.questions : [];
-    for (let i = 0; i < questions.length; i += 1) {
-      if (examPlayerState.answers[i] === undefined) {
-        showToast(`لم تقم بحل السؤال رقم ${i + 1} بعد`, "error");
-        examPlayerState.currentIndex = i;
+
+    if (!session.expired) {
+      const missing = questions.findIndex((_, i) => session.answers[i] === undefined);
+      if (missing >= 0) {
+        showToast(`لم تقم بحل السؤال رقم ${missing + 1} بعد`, "error");
+        examPlayerState.currentIndex = missing;
         renderExamPlayer();
         return;
       }
     }
 
-    let score = 0;
-    questions.forEach((q, i) => {
-      if (Number(examPlayerState.answers[i]) === Number(q.correct_index)) {
-        score += 1;
-      }
-    });
-
-    const attempt = { score, total: questions.length, answers: { ...examPlayerState.answers } };
-    examAttemptsById[exam.id] = attempt;
-    examPlayerState.submittedResult = attempt;
+    session.submitting = true;
     renderExamPlayer();
-    renderExams();
-    showToast(`درجتك: ${score} من ${questions.length}`, "success");
-
     try {
+      // التصحيح بيتم على السيرفر، إحنا بنبعت الاختيارات بس
       const res = await fetch(`${API_BASE_URL}/api/grades`, {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           exam_id: Number(exam.id),
-          exam_title: exam.title || "",
-          subject: exam.subject || "",
-          student_name: currentUser?.full_name || "طالب",
-          score,
-          total: questions.length
+          answers: questions.map((_, i) => session.answers[i] ?? null)
         })
       });
-
       const data = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(data.grades)) {
-        gradesData = data.grades;
-        renderStoredExamsAndGrades();
+      if (!res.ok) {
+        showToast(extractErrorMessage(data, "تعذر تسليم الاختبار"), "error");
+        return;
       }
-    } catch (_) {}
+      session.result = { score: data.score, total: data.total, correct: data.correct_indexes || [] };
+      showToast(`درجتك: ${data.score} من ${data.total}`, "success");
+      loadLogsDataFromBackend();
+    } catch (_) {
+      showToast("تعذر الاتصال بالسيرفر. إجاباتك موجودة، اضغط تسليم مرة أخرى.", "error");
+    } finally {
+      session.submitting = false;
+      renderExamPlayer();
+      renderExams();
+    }
   }
 
   function openExamPlayer(exam) {
-    if (!isAuthenticated()) {
-      promptLoginRequired();
+    if (!isAuthenticated()) { promptLoginRequired(); return; }
+    if (!Array.isArray(exam.questions) || exam.questions.length === 0) {
+      showToast("هذا الاختبار لا يحتوي على أسئلة.", "error");
       return;
     }
-
-    const saved = examAttemptsById[exam.id];
+    if (!examSessionsById[exam.id]) {
+      const minutes = Number(exam.duration_minutes) || 0;
+      examSessionsById[exam.id] = {
+        answers: {},
+        result: null,
+        submitting: false,
+        expired: false,
+        deadline: minutes > 0 ? Date.now() + minutes * 60_000 : null
+      };
+    }
     examPlayerState.exam = exam;
+    examPlayerState.session = examSessionsById[exam.id];
     examPlayerState.currentIndex = 0;
-    examPlayerState.answers = saved?.answers ? { ...saved.answers } : {};
-    examPlayerState.submittedResult = saved ? { score: saved.score, total: saved.total } : null;
-
-    const modal = ensureExamPlayerModal();
     renderExamPlayer();
-    openModal(modal);
+    openModal(examPlayerModal);
   }
 
-  function renderExams() {
-    if (!examsList) {
-      return;
-    }
+  examPrevBtn.addEventListener("click", () => { examPlayerState.currentIndex -= 1; renderExamPlayer(); });
+  examNextBtn.addEventListener("click", () => { examPlayerState.currentIndex += 1; renderExamPlayer(); });
+  examSubmitBtn.addEventListener("click", submitExamPlayerAnswers);
+  document.getElementById("closeExamPlayerBtn").addEventListener("click", () => closeModal(examPlayerModal));
+  examPlayerModal.addEventListener("click", (e) => { if (e.target === examPlayerModal) closeModal(examPlayerModal); });
+  setInterval(updateExamTimer, 1000);
 
+  function renderExams() {
+    if (!examsList) return;
     examsList.innerHTML = "";
     if (!isAuthenticated()) {
       examsList.innerHTML = `<div class="question-card"><p class="muted">يجب تسجيل الدخول أو إنشاء حساب لعرض وحل الاختبارات.</p></div>`;
       return;
     }
-
     if (!Array.isArray(examsData) || examsData.length === 0) {
       examsList.innerHTML = `<div class="question-card"><p class="muted">لا توجد اختبارات منشورة حالياً.</p></div>`;
       return;
     }
-
     const canDeleteExam = canCreateExam();
-
     examsData.forEach((exam) => {
       const card = document.createElement("article");
       card.className = "question-card";
       const questionsCount = Array.isArray(exam.questions) ? exam.questions.length : 0;
-      const savedAttempt = examAttemptsById[exam.id] || null;
+      const savedAttempt = examSessionsById[exam.id]?.result || null;
 
       card.innerHTML = `
         <div class="question-meta">
@@ -2589,32 +2199,22 @@ document.addEventListener("DOMContentLoaded", () => {
         <h3 class="question-title">${escapeHTML(exam.title || "")}</h3>
         ${exam.description ? `<p class="question-body">${escapeHTML(exam.description)}</p>` : ""}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;">
-          <span class="muted" style="font-size:0.9rem;">عدد الأسئلة: ${questionsCount}</span>
+          <span class="muted" style="font-size:0.9rem;">عدد الأسئلة: ${questionsCount}${exam.duration_minutes ? ` • المدة: ${Number(exam.duration_minutes)} دقيقة` : ""}</span>
           <button type="button" class="btn btn-primary start-exam-btn">بدء الامتحان</button>
         </div>
       `;
-
       card.querySelector(".start-exam-btn").addEventListener("click", () => openExamPlayer(exam));
-
       const deleteBtn = card.querySelector(".delete-exam-btn");
       if (deleteBtn) {
         deleteBtn.addEventListener("click", async () => {
-          if (!canCreateExam()) {
-            return;
-          }
-
+          if (!canCreateExam()) return;
           const backupExams = [...examsData];
           examsData = examsData.filter((item) => String(item.id) !== String(exam.id));
           renderExams();
           renderStoredExamsAndGrades();
-
           try {
-            const res = await fetch(`${API_BASE_URL}/api/exams/${exam.id}`, {
-              method: "DELETE",
-              headers: authHeaders()
-            });
+            const res = await fetch(`${API_BASE_URL}/api/exams/${exam.id}`, { method: "DELETE", headers: authHeaders() });
             const data = await res.json().catch(() => ({}));
-
             if (res.ok && Array.isArray(data.exams)) {
               examsData = data.exams;
               renderExams();
@@ -2635,28 +2235,16 @@ document.addEventListener("DOMContentLoaded", () => {
           }
         });
       }
-
       examsList.appendChild(card);
     });
   }
 
   function activatePage(targetId, saveToStorage = true) {
-    if (!targetId || !document.getElementById(targetId)) {
-      return;
-    }
-
-    if (!isAuthenticated()) {
-      promptLoginRequired();
-      return;
-    }
-
+    if (!targetId || !document.getElementById(targetId)) return;
+    if (!isAuthenticated()) { promptLoginRequired(); return; }
     navButtons.forEach((b) => b.classList.toggle("active", b.dataset.page === targetId));
     pages.forEach((page) => page.classList.toggle("active", page.id === targetId));
-
-    if (saveToStorage) {
-      localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, targetId);
-    }
-
+    if (saveToStorage) localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, targetId);
     if (targetId === "logs-page" && canAccessLogsTab()) {
       renderStudentsRolesPanelVisibility();
       renderLogsTeacherVisibilityControls();
@@ -2667,22 +2255,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   navButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (!isAuthenticated()) {
-        promptLoginRequired();
-        return;
-      }
-
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
       activatePage(btn.dataset.page, true);
     });
   });
 
   const rawSavedPageId = localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
   const savedPageId = rawSavedPageId === "attendance-page" ? "logs-page" : rawSavedPageId;
-  const initialPageId =
-    (savedPageId && document.getElementById(savedPageId) && savedPageId) ||
-    document.querySelector(".page.active")?.id ||
-    pages[0]?.id;
-
+  const initialPageId = (savedPageId && document.getElementById(savedPageId) && savedPageId) || document.querySelector(".page.active")?.id || pages[0]?.id;
   if (initialPageId) {
     navButtons.forEach((b) => b.classList.toggle("active", b.dataset.page === initialPageId));
     pages.forEach((page) => page.classList.toggle("active", page.id === initialPageId));
@@ -2695,32 +2275,19 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   applyTheme(localStorage.getItem("smart_classroom_theme") || "light");
-
   themeToggleBtn.addEventListener("click", () => {
-    if (!isAuthenticated()) {
-      promptLoginRequired();
-      return;
-    }
-
+    if (!isAuthenticated()) { promptLoginRequired(); return; }
     applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
   });
 
   function openTeacherModal(teacherKey) {
-    if (!isAuthenticated()) {
-      promptLoginRequired();
-      return;
-    }
-
+    if (!isAuthenticated()) { promptLoginRequired(); return; }
     const info = teacherSubjectsMap[teacherKey];
-    if (!info) {
-      return;
-    }
-
+    if (!info) return;
     const dynamicSlots = getTeacherSlotsFromScheduleTable(teacherKey);
     teacherModalTitle.textContent = `مواعيد الأستاذ/ة ${info.teacher}`;
     teacherModalSubject.textContent = `المادة: ${info.subject}`;
     teacherSlotsList.innerHTML = "";
-
     if (dynamicSlots.length === 0) {
       const li = document.createElement("li");
       li.className = "muted";
@@ -2733,33 +2300,20 @@ document.addEventListener("DOMContentLoaded", () => {
         teacherSlotsList.appendChild(li);
       });
     }
-
     openModal(teacherModal);
   }
 
   document.querySelectorAll(".view-schedule-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (!isAuthenticated()) {
-        promptLoginRequired();
-        return;
-      }
-
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
       openTeacherModal(btn.dataset.teacher);
     });
   });
 
   closeTeacherModal.addEventListener("click", () => closeModal(teacherModal));
-
   [teacherModal, loginModal, signupModal].forEach((modalEl) => {
-    if (!modalEl) {
-      return;
-    }
-
-    modalEl.addEventListener("click", (e) => {
-      if (e.target === modalEl) {
-        closeModal(modalEl);
-      }
-    });
+    if (!modalEl) return;
+    modalEl.addEventListener("click", (e) => { if (e.target === modalEl) closeModal(modalEl); });
   });
 
   document.addEventListener("keydown", (e) => {
@@ -2768,25 +2322,21 @@ document.addEventListener("DOMContentLoaded", () => {
       closeModal(loginModal);
       closeModal(signupModal);
       const examPlayerModal = document.getElementById("examPlayerModal");
-      if (examPlayerModal) {
-        closeModal(examPlayerModal);
-      }
+      if (examPlayerModal) closeModal(examPlayerModal);
     }
   });
 
   function modeLabel(mode) {
-    if (mode === "on") {
-      return "تشغيل يدوي";
-    }
-    if (mode === "off") {
-      return "إيقاف يدوي";
-    }
+    if (mode === "on") return "تشغيل يدوي";
+    if (mode === "off") return "إيقاف يدوي";
     return "تلقائي";
   }
 
   function updateAttendanceDisplay() {
-    const localPresentCount = studentsData.filter((s) => s.present).length;
-    presentValue.textContent = `${localPresentCount} / ${roomState.totalStudents}`;
+    const presentCount = canToggleAttendance()
+      ? studentsData.filter((s) => s.present).length
+      : roomState.attendanceCount;
+    presentValue.textContent = `${presentCount} / ${roomState.totalStudents}`;
   }
 
   function renderRoomState() {
@@ -2804,30 +2354,21 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function pushRoomUpdateToBackend(payload) {
-    if (!isAuthenticated() || !canControlRoom()) {
-      return;
-    }
-
+    if (!isAuthenticated() || !canControlRoom()) return;
     try {
       const res = await fetch(`${API_BASE_URL}/api/room`, {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload)
       });
-
-      if (res.ok) {
-        connectionBadge.textContent = "متصل بالسيرفر";
-      }
+      if (res.ok) connectionBadge.textContent = "متصل بالسيرفر";
     } catch (_) {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
     }
   }
 
   toggleFanBtn.addEventListener("click", () => {
-    if (!canControlRoom()) {
-      return;
-    }
-
+    if (!canControlRoom()) return;
     roomState.fanOn = !roomState.fanOn;
     roomState.fanMode = roomState.fanOn ? "on" : "off";
     renderRoomState();
@@ -2835,27 +2376,17 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   fanModeBtn.addEventListener("click", () => {
-    if (!canControlRoom()) {
-      return;
-    }
-
+    if (!canControlRoom()) return;
     const order = ["auto", "on", "off"];
     roomState.fanMode = order[(order.indexOf(roomState.fanMode) + 1) % order.length];
-    if (roomState.fanMode === "on") {
-      roomState.fanOn = true;
-    }
-    if (roomState.fanMode === "off") {
-      roomState.fanOn = false;
-    }
+    if (roomState.fanMode === "on") roomState.fanOn = true;
+    if (roomState.fanMode === "off") roomState.fanOn = false;
     renderRoomState();
     pushRoomUpdateToBackend({ fan_mode: roomState.fanMode });
   });
 
   toggleLightBtn.addEventListener("click", () => {
-    if (!canControlRoom()) {
-      return;
-    }
-
+    if (!canControlRoom()) return;
     roomState.lightOn = !roomState.lightOn;
     roomState.lightMode = roomState.lightOn ? "on" : "off";
     renderRoomState();
@@ -2863,18 +2394,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   lightModeBtn.addEventListener("click", () => {
-    if (!canControlRoom()) {
-      return;
-    }
-
+    if (!canControlRoom()) return;
     const order = ["auto", "on", "off"];
     roomState.lightMode = order[(order.indexOf(roomState.lightMode) + 1) % order.length];
-    if (roomState.lightMode === "on") {
-      roomState.lightOn = true;
-    }
-    if (roomState.lightMode === "off") {
-      roomState.lightOn = false;
-    }
+    if (roomState.lightMode === "on") roomState.lightOn = true;
+    if (roomState.lightMode === "off") roomState.lightOn = false;
     renderRoomState();
     pushRoomUpdateToBackend({ light_mode: roomState.lightMode });
   });
@@ -2882,138 +2406,95 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderStudents(filterText = "") {
     const clean = filterText.trim().toLowerCase();
     studentsGrid.innerHTML = "";
-
-    const filtered = studentsData.filter(
-      (s) => !clean || s.name.toLowerCase().includes(clean) || String(s.id).includes(clean)
-    );
-
+    const filtered = studentsData.filter((s) => !clean || s.name.toLowerCase().includes(clean) || String(s.id).includes(clean));
     if (filtered.length === 0) {
       studentsGrid.innerHTML = `<p class="muted">لا يوجد طالب مطابق للبحث.</p>`;
       return;
     }
-
     filtered.forEach((student) => {
       const card = document.createElement("article");
       card.className = "student-card";
-      card.innerHTML = `
-        <div class="student-meta"><span class="student-num">#${student.id}</span></div>
-        <div class="student-name">${escapeHTML(student.name)}</div>
-      `;
+      card.innerHTML = `<div class="student-meta"><span class="student-num">#${student.id}</span></div><div class="student-name">${escapeHTML(student.name)}</div>`;
       studentsGrid.appendChild(card);
     });
   }
 
   studentSearchInput.addEventListener("input", (e) => {
-    if (!isAuthenticated()) {
-      e.target.value = "";
-      promptLoginRequired();
-      return;
-    }
-
+    if (!isAuthenticated()) { e.target.value = ""; promptLoginRequired(); return; }
     renderStudents(e.target.value);
   });
 
   function renderCurriculum() {
     curriculumGrid.innerHTML = "";
-
     curriculumData.forEach((item) => {
       const card = document.createElement("article");
       card.className = "curriculum-card";
-      card.innerHTML = `
-        <div class="curriculum-subject">${escapeHTML(item.subject)}</div>
-        <div class="curriculum-lesson">${escapeHTML(item.lesson)}</div>
-      `;
+      card.innerHTML = `<div class="curriculum-subject">${escapeHTML(item.subject)}</div><div class="curriculum-lesson">${escapeHTML(item.lesson)}</div>`;
       curriculumGrid.appendChild(card);
     });
   }
 
   function renderMediaAttachmentHTML(imageData, audioData) {
     let html = "";
-
     if (imageData && String(imageData).startsWith("data:image/")) {
-      html += `<div class="forum-media-block"><img src="${imageData}" class="forum-media-image" alt="صورة مرفقة" loading="lazy" /></div>`;
+      html += `<div class="forum-media-block"><img src="${escapeHTML(imageData)}" class="forum-media-image" alt="صورة مرفقة" loading="lazy" /></div>`;
     }
-
     if (audioData && String(audioData).startsWith("data:audio/")) {
-      html += `<div class="forum-media-block"><audio src="${audioData}" class="forum-media-audio" controls preload="none"></audio></div>`;
+      html += `<div class="forum-media-block"><audio src="${escapeHTML(audioData)}" class="forum-media-audio" controls preload="none"></audio></div>`;
     }
-
     return html;
   }
 
   function renderQuestions() {
-    activeSubjectHeading.textContent = `أسئلة مادة: ${activeSubject}`;
-    const list = forumData[activeSubject] || [];
+    const subject = activeSubject;
+    activeSubjectHeading.textContent = `أسئلة مادة: ${subject}`;
+    const list = forumData[subject] || [];
     questionsList.innerHTML = "";
-
     if (!isAuthenticated()) {
       questionsList.innerHTML = `<div class="question-card"><p class="muted">يجب تسجيل الدخول أو إنشاء حساب لعرض أسئلة المنتدى والمشاركة فيها.</p></div>`;
       return;
     }
-
     if (list.length === 0) {
       questionsList.innerHTML = `<div class="question-card"><p class="muted">لا توجد أسئلة في مادة «${escapeHTML(activeSubject)}» حتى الآن. كن أول من يسأل!</p></div>`;
       return;
     }
-
     const userCanReply = canReplyForum();
     const userCanDelete = canDeleteForumItem();
 
     list.forEach((q, qIndex) => {
       const card = document.createElement("article");
       card.className = "question-card";
-
-      const repliesHTML = (q.replies || [])
-        .map(
-          (r, rIndex) => `
+      const repliesHTML = (q.replies || []).map((r, rIndex) => `
         <div class="reply-item ${r.isTeacher ? "teacher-reply" : ""}">
           <div class="reply-author" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span>${escapeHTML(r.author)} ${r.isTeacher ? '<span class="teacher-badge">مدرس</span>' : ""}</span>
-            ${
-              userCanDelete
-                ? `<button type="button" class="btn btn-secondary btn-sm delete-reply-btn" data-qindex="${qIndex}" data-rindex="${rIndex}" data-reply-id="${escapeHTML(r.id ?? "")}">حذف</button>`
-                : ""
-            }
+            ${userCanDelete ? `<button type="button" class="btn btn-secondary btn-sm delete-reply-btn" data-qindex="${qIndex}" data-rindex="${rIndex}" data-reply-id="${escapeHTML(r.id ?? "")}">حذف</button>` : ""}
           </div>
           ${r.text ? `<div>${escapeHTML(r.text)}</div>` : ""}
           ${renderMediaAttachmentHTML(r.imageData, r.audioData)}
         </div>
-      `
-        )
-        .join("");
+      `).join("");
 
-      const replyBoxHTML = userCanReply
-        ? `
+      const replyBoxHTML = userCanReply ? `
         <form class="reply-form reply-form-rich" data-qindex="${qIndex}">
           <div class="reply-input-row">
             <input type="text" class="input-field reply-text-input" placeholder="اكتب ردك على السؤال (أو أرفق صورة / فويس)..." />
             <button type="submit" class="btn btn-secondary">رد</button>
           </div>
           <div class="media-actions-row">
-            <label class="btn btn-secondary btn-sm media-file-label">
-              إرفاق صورة
-              <input type="file" accept="image/*" class="reply-image-input hidden" />
-            </label>
+            <label class="btn btn-secondary btn-sm media-file-label">إرفاق صورة<input type="file" accept="image/*" class="reply-image-input hidden" /></label>
             <button type="button" class="btn btn-secondary btn-sm reply-record-btn">تسجيل فويس</button>
-            <label class="btn btn-secondary btn-sm media-file-label">
-              ملف صوتي
-              <input type="file" accept="audio/*" class="reply-audio-file-input hidden" />
-            </label>
+            <label class="btn btn-secondary btn-sm media-file-label">ملف صوتي<input type="file" accept="audio/*" class="reply-audio-file-input hidden" /></label>
             <span class="record-status reply-record-status hidden"></span>
           </div>
           <div class="reply-previews-container"></div>
         </form>
-      `
-        : `<p class="muted" style="margin-top:8px;font-size:0.85rem;">الرد على الأسئلة متاح لحسابات المدرسين والإدارة فقط.</p>`;
+      ` : `<p class="muted" style="margin-top:8px;font-size:0.85rem;">الرد على الأسئلة متاح لحسابات المدرسين والإدارة فقط.</p>`;
 
       card.innerHTML = `
         <div class="question-meta">
           <span>بواسطة: ${escapeHTML(q.author)}</span>
-          ${
-            userCanDelete
-              ? `<button type="button" class="btn btn-secondary btn-sm delete-question-btn" data-qindex="${qIndex}" data-question-id="${escapeHTML(q.id ?? "")}">حذف</button>`
-              : ""
-          }
+          ${userCanDelete ? `<button type="button" class="btn btn-secondary btn-sm delete-question-btn" data-qindex="${qIndex}" data-question-id="${escapeHTML(q.id ?? "")}">حذف</button>` : ""}
         </div>
         <h3 class="question-title">${escapeHTML(q.title)}</h3>
         ${q.body ? `<p class="question-body">${escapeHTML(q.body)}</p>` : ""}
@@ -3025,34 +2506,26 @@ document.addEventListener("DOMContentLoaded", () => {
       const deleteQuestionBtn = card.querySelector(".delete-question-btn");
       if (deleteQuestionBtn) {
         deleteQuestionBtn.addEventListener("click", async () => {
-          if (!canDeleteForumItem()) {
-            return;
-          }
-
+          if (!canDeleteForumItem()) return;
           const questionId = deleteQuestionBtn.dataset.questionId;
-          const backupQuestions = [...(forumData[activeSubject] || [])];
-          forumData[activeSubject].splice(qIndex, 1);
+          const backupQuestions = [...(forumData[subject] || [])];
+          forumData[subject].splice(qIndex, 1);
           renderQuestions();
-
           if (questionId) {
             try {
-              const res = await fetch(`${API_BASE_URL}/api/forum/questions/${questionId}`, {
-                method: "DELETE",
-                headers: authHeaders()
-              });
+              const res = await fetch(`${API_BASE_URL}/api/forum/questions/${questionId}`, { method: "DELETE", headers: authHeaders() });
               const data = await res.json().catch(() => ({}));
-
               if (res.ok && Array.isArray(data.questions)) {
-                forumData[activeSubject] = data.questions;
+                forumData[subject] = data.questions;
                 renderQuestions();
                 showToast("تم حذف السؤال", "info");
               } else if (!res.ok) {
-                forumData[activeSubject] = backupQuestions;
+                forumData[subject] = backupQuestions;
                 renderQuestions();
                 showToast(extractErrorMessage(data, "تعذر حذف السؤال"), "error");
               }
             } catch (_) {
-              forumData[activeSubject] = backupQuestions;
+              forumData[subject] = backupQuestions;
               renderQuestions();
               showToast("تعذر الاتصال بالسيرفر", "error");
             }
@@ -3062,38 +2535,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
       card.querySelectorAll(".delete-reply-btn").forEach((delReplyBtn) => {
         delReplyBtn.addEventListener("click", async () => {
-          if (!canDeleteForumItem()) {
-            return;
-          }
-
+          if (!canDeleteForumItem()) return;
           const rIndex = Number(delReplyBtn.dataset.rindex);
           const replyId = delReplyBtn.dataset.replyId;
-          const backupReplies = [...(forumData[activeSubject]?.[qIndex]?.replies || [])];
-
-          if (Array.isArray(forumData[activeSubject]?.[qIndex]?.replies)) {
-            forumData[activeSubject][qIndex].replies.splice(rIndex, 1);
+          const backupReplies = [...(forumData[subject]?.[qIndex]?.replies || [])];
+          if (Array.isArray(forumData[subject]?.[qIndex]?.replies)) {
+            forumData[subject][qIndex].replies.splice(rIndex, 1);
             renderQuestions();
           }
-
           if (replyId) {
             try {
-              const res = await fetch(`${API_BASE_URL}/api/forum/replies/${replyId}`, {
-                method: "DELETE",
-                headers: authHeaders()
-              });
+              const res = await fetch(`${API_BASE_URL}/api/forum/replies/${replyId}`, { method: "DELETE", headers: authHeaders() });
               const data = await res.json().catch(() => ({}));
-
               if (res.ok && Array.isArray(data.questions)) {
-                forumData[activeSubject] = data.questions;
+                forumData[subject] = data.questions;
                 renderQuestions();
                 showToast("تم حذف الرد", "info");
               } else if (!res.ok) {
-                forumData[activeSubject][qIndex].replies = backupReplies;
+                forumData[subject][qIndex].replies = backupReplies;
                 renderQuestions();
                 showToast(extractErrorMessage(data, "تعذر حذف الرد"), "error");
               }
             } catch (_) {
-              forumData[activeSubject][qIndex].replies = backupReplies;
+              forumData[subject][qIndex].replies = backupReplies;
               renderQuestions();
               showToast("تعذر الاتصال بالسيرفر", "error");
             }
@@ -3112,52 +2576,35 @@ document.addEventListener("DOMContentLoaded", () => {
         const replyPreviewsContainer = replyForm.querySelector(".reply-previews-container");
 
         function updateReplyMediaPreviews() {
-          if (!replyPreviewsContainer) {
-            return;
-          }
-
+          if (!replyPreviewsContainer) return;
           replyPreviewsContainer.innerHTML = "";
-
           if (replyPendingImage) {
             const wrap = document.createElement("div");
             wrap.className = "media-preview-wrap";
-
             const img = document.createElement("img");
             img.src = replyPendingImage;
             img.className = "forum-media-image";
-
             const rmBtn = document.createElement("button");
             rmBtn.type = "button";
             rmBtn.className = "btn btn-secondary btn-sm";
             rmBtn.textContent = "حذف الصورة";
-            rmBtn.addEventListener("click", () => {
-              replyPendingImage = "";
-              updateReplyMediaPreviews();
-            });
-
+            rmBtn.addEventListener("click", () => { replyPendingImage = ""; updateReplyMediaPreviews(); });
             wrap.appendChild(img);
             wrap.appendChild(rmBtn);
             replyPreviewsContainer.appendChild(wrap);
           }
-
           if (replyPendingAudio) {
             const wrap = document.createElement("div");
             wrap.className = "media-preview-wrap";
-
             const aud = document.createElement("audio");
             aud.src = replyPendingAudio;
             aud.className = "forum-media-audio";
             aud.controls = true;
-
             const rmBtn = document.createElement("button");
             rmBtn.type = "button";
             rmBtn.className = "btn btn-secondary btn-sm";
             rmBtn.textContent = "حذف الفويس";
-            rmBtn.addEventListener("click", () => {
-              replyPendingAudio = "";
-              updateReplyMediaPreviews();
-            });
-
+            rmBtn.addEventListener("click", () => { replyPendingAudio = ""; updateReplyMediaPreviews(); });
             wrap.appendChild(aud);
             wrap.appendChild(rmBtn);
             replyPreviewsContainer.appendChild(wrap);
@@ -3167,71 +2614,35 @@ document.addEventListener("DOMContentLoaded", () => {
         const replyRecorder = createVoiceRecorderController({
           recordBtn: replyRecordBtn,
           statusEl: replyRecordStatus,
-          onRecorded: (audioDataUrl) => {
-            replyPendingAudio = audioDataUrl;
-            updateReplyMediaPreviews();
-          }
+          onRecorded: (audioDataUrl) => { replyPendingAudio = audioDataUrl; updateReplyMediaPreviews(); }
         });
 
         if (replyImageInput) {
           replyImageInput.addEventListener("change", async (ev) => {
-            if (!isAuthenticated()) {
-              replyImageInput.value = "";
-              promptLoginRequired();
-              return;
-            }
-
+            if (!isAuthenticated()) { replyImageInput.value = ""; promptLoginRequired(); return; }
             const file = ev.target.files?.[0];
-            if (!file) {
-              return;
-            }
-
-            try {
-              replyPendingImage = await compressImageFileToDataURL(file);
-              updateReplyMediaPreviews();
-            } catch (err) {
-              showToast(err.message || "تعذر تحميل الصورة", "error");
-            } finally {
-              replyImageInput.value = "";
-            }
+            if (!file) return;
+            try { replyPendingImage = await compressImageFileToDataURL(file); updateReplyMediaPreviews(); }
+            catch (err) { showToast(err.message || "تعذر تحميل الصورة", "error"); }
+            finally { replyImageInput.value = ""; }
           });
         }
 
         if (replyAudioFileInput) {
           replyAudioFileInput.addEventListener("change", async (ev) => {
-            if (!isAuthenticated()) {
-              replyAudioFileInput.value = "";
-              promptLoginRequired();
-              return;
-            }
-
+            if (!isAuthenticated()) { replyAudioFileInput.value = ""; promptLoginRequired(); return; }
             const file = ev.target.files?.[0];
-            if (!file) {
-              return;
-            }
-
-            try {
-              replyPendingAudio = await readBlobAsDataURL(file);
-              updateReplyMediaPreviews();
-            } catch (err) {
-              showToast(err.message || "تعذر تحميل الملف الصوتي", "error");
-            } finally {
-              replyAudioFileInput.value = "";
-            }
+            if (!file) return;
+            try { replyPendingAudio = await readBlobAsDataURL(file); updateReplyMediaPreviews(); }
+            catch (err) { showToast(err.message || "تعذر تحميل الملف الصوتي", "error"); }
+            finally { replyAudioFileInput.value = ""; }
           });
         }
 
         replyForm.addEventListener("submit", async (e) => {
           e.preventDefault();
-          if (!isAuthenticated()) {
-            promptLoginRequired();
-            return;
-          }
-
-          if (!canReplyForum()) {
-            return;
-          }
-
+          if (!isAuthenticated()) { promptLoginRequired(); return; }
+          if (!canReplyForum()) return;
           replyRecorder.cancelIfRecording();
 
           const text = replyForm.querySelector(".reply-text-input").value.trim();
@@ -3240,22 +2651,15 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
           }
 
-          const backupReplies = [...(forumData[activeSubject][qIndex].replies || [])];
-          forumData[activeSubject][qIndex].replies.push({
-            author: currentUser.full_name,
-            isTeacher: true,
-            text,
-            imageData: replyPendingImage || null,
-            audioData: replyPendingAudio || null
-          });
-          renderQuestions();
-
+          const submitBtn = replyForm.querySelector('button[type="submit"]');
+          submitBtn.disabled = true;
           try {
             const res = await fetch(`${API_BASE_URL}/api/forum/replies`, {
               method: "POST",
               headers: authHeaders({ "Content-Type": "application/json" }),
               body: JSON.stringify({
-                subject: activeSubject,
+                subject,
+                question_id: q.id,
                 question_index: qIndex,
                 author: currentUser.full_name,
                 is_teacher: true,
@@ -3264,21 +2668,18 @@ document.addEventListener("DOMContentLoaded", () => {
                 audio_data: replyPendingAudio || null
               })
             });
-
             const data = await res.json().catch(() => ({}));
-            if (res.ok && Array.isArray(data.questions)) {
-              forumData[activeSubject] = data.questions;
-              renderQuestions();
-              showToast("تم إضافة الرد بنجاح", "success");
-            } else if (!res.ok) {
-              forumData[activeSubject][qIndex].replies = backupReplies;
-              renderQuestions();
+            if (!res.ok) {
               showToast(extractErrorMessage(data, "تعذر حفظ الرد"), "error");
+              return;
             }
-          } catch (_) {
-            forumData[activeSubject][qIndex].replies = backupReplies;
+            if (Array.isArray(data.questions)) forumData[subject] = data.questions;
             renderQuestions();
+            showToast("تم إضافة الرد بنجاح", "success");
+          } catch (_) {
             showToast("تعذر الاتصال بالسيرفر أثناء حفظ الرد", "error");
+          } finally {
+            submitBtn.disabled = false;
           }
         });
       }
@@ -3289,11 +2690,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   subjectTabs.forEach((tab) => {
     tab.addEventListener("click", () => {
-      if (!isAuthenticated()) {
-        promptLoginRequired();
-        return;
-      }
-
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
       subjectTabs.forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       activeSubject = tab.dataset.subject;
@@ -3303,167 +2700,108 @@ document.addEventListener("DOMContentLoaded", () => {
 
   questionForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!isAuthenticated()) {
-      promptLoginRequired();
-      return;
-    }
-
+    if (!isAuthenticated()) { promptLoginRequired(); return; }
     questionRecorder.cancelIfRecording();
 
+    const subject = activeSubject;
     const title = questionTitleInput.value.trim();
     const body = questionBodyInput.value.trim();
-    const imageToSend = questionPendingImage;
-    const audioToSend = questionPendingAudio;
-
-    if (!title) {
-      return;
-    }
-
-    if (!body && !imageToSend && !audioToSend) {
+    if (!title) return;
+    if (!body && !questionPendingImage && !questionPendingAudio) {
       showToast("اكتب تفاصيل السؤال أو أرفق صورة أو تسجيل صوتي.", "error");
       return;
     }
 
-    const backupQuestions = [...(forumData[activeSubject] || [])];
-    forumData[activeSubject].push({
-      author: currentUser.full_name,
-      title,
-      body,
-      imageData: imageToSend || null,
-      audioData: audioToSend || null,
-      replies: []
-    });
-
-    questionTitleInput.value = "";
-    questionBodyInput.value = "";
-    questionPendingImage = "";
-    questionPendingAudio = "";
-    updateQuestionMediaPreviews();
-    renderQuestions();
-
+    // الفورم بيتفضّى بعد نجاح النشر بس، عشان الكلام ميضيعش لو حصل خطأ
+    const submitBtn = questionForm.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
     try {
       const res = await fetch(`${API_BASE_URL}/api/forum/questions`, {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
-          subject: activeSubject,
+          subject,
           author: currentUser.full_name,
           title,
           body,
-          image_data: imageToSend || null,
-          audio_data: audioToSend || null
+          image_data: questionPendingImage || null,
+          audio_data: questionPendingAudio || null
         })
       });
-
       const data = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(data.questions)) {
-        forumData[activeSubject] = data.questions;
-        renderQuestions();
-        showToast("تم نشر السؤال بنجاح", "success");
-      } else if (!res.ok) {
-        forumData[activeSubject] = backupQuestions;
-        renderQuestions();
+      if (!res.ok) {
         showToast(extractErrorMessage(data, "تعذر حفظ السؤال"), "error");
+        return;
       }
-    } catch (_) {
-      forumData[activeSubject] = backupQuestions;
+      if (Array.isArray(data.questions)) forumData[subject] = data.questions;
+      questionTitleInput.value = "";
+      questionBodyInput.value = "";
+      questionPendingImage = "";
+      questionPendingAudio = "";
+      updateQuestionMediaPreviews();
       renderQuestions();
+      showToast("تم نشر السؤال بنجاح", "success");
+    } catch (_) {
       showToast("تعذر الاتصال بالسيرفر أثناء حفظ السؤال", "error");
+    } finally {
+      submitBtn.disabled = false;
     }
   });
 
   async function syncWithBackend() {
-    if (!isAuthenticated()) {
-      syncPlatformAuthGate();
-      return;
-    }
+    if (!isAuthenticated()) { syncPlatformAuthGate(); return; }
 
     const todayStr = getLocalTodayISO();
-    const savedLastDate = localStorage.getItem(LAST_ATTENDANCE_DATE_KEY);
-    const isNewDay = Boolean(savedLastDate && savedLastDate !== todayStr);
 
     try {
       const res = await fetch(
         `${API_BASE_URL}/api/state?target_date=${encodeURIComponent(todayStr)}&period_number=1`,
         { headers: authHeaders() }
       );
-
-      if (!res.ok) {
-        throw new Error("Bad response");
-      }
-
+      if (!res.ok) throw new Error("Bad response");
       const data = await res.json();
       connectionBadge.textContent = "متصل بالسيرفر";
 
-      if (data.periods_attendance && typeof data.periods_attendance === "object") {
+      if (Array.isArray(data.students) && data.students.length > 0) setStudents(data.students);
+
+      if (data.periods_attendance && Object.keys(data.periods_attendance).length > 0) {
         const nextGrid = createEmptyPeriodsGrid();
         Object.keys(data.periods_attendance).forEach((pKey) => {
           const pNum = Number(pKey);
-          if (!nextGrid[pNum]) {
-            return;
-          }
-
-          const absentList = Array.isArray(data.periods_attendance[pKey]?.absent_students)
-            ? data.periods_attendance[pKey].absent_students
-            : [];
-          const escapedList = Array.isArray(data.periods_attendance[pKey]?.escaped_students)
-            ? data.periods_attendance[pKey].escaped_students
-            : [];
-
+          if (!nextGrid[pNum]) return;
+          const absentList = Array.isArray(data.periods_attendance[pKey]?.absent_students) ? data.periods_attendance[pKey].absent_students : [];
+          const escapedList = Array.isArray(data.periods_attendance[pKey]?.escaped_students) ? data.periods_attendance[pKey].escaped_students : [];
           const notPresentSet = new Set([
             ...absentList.map((x) => Number(x.seat_number)),
             ...escapedList.map((x) => Number(x.seat_number))
           ]);
-
-          studentsData.forEach((st) => {
-            nextGrid[pNum][st.id] = !notPresentSet.has(st.id);
-          });
+          studentsData.forEach((st) => { nextGrid[pNum][st.id] = !notPresentSet.has(st.id); });
         });
-
         periodsAttendanceGrid = nextGrid;
+        attendanceLoadedDate = todayStr;
         syncStudentsDataWithDay();
         renderPeriodsSheetTable();
       } else if (Array.isArray(data.students_attendance)) {
-        const attendanceMap = new Map(
-          data.students_attendance.map((item) => [Number(item.seat_number), Boolean(item.is_present)])
-        );
-
+        const attendanceMap = new Map(data.students_attendance.map((item) => [Number(item.seat_number), Boolean(item.is_present)]));
         studentsData.forEach((st) => {
           if (attendanceMap.has(st.id)) {
             st.present = attendanceMap.get(st.id);
             periodsAttendanceGrid[1][st.id] = st.present;
           }
         });
-
         syncStudentsDataWithDay();
         renderPeriodsSheetTable();
       }
 
-      if (Array.isArray(data.attendance_days)) {
-        attendanceDaysList = data.attendance_days;
-      }
+      if (Array.isArray(data.attendance_days)) attendanceDaysList = data.attendance_days;
 
       if (data.room) {
-        if (typeof data.room.temperature === "number") {
-          roomState.temperature = data.room.temperature;
-        }
-        if (typeof data.room.brightness === "number") {
-          roomState.brightness = data.room.brightness;
-        }
-        if (typeof data.room.attendance_count === "number") {
-          roomState.attendanceCount = data.room.attendance_count;
-        }
-        if (typeof data.room.total_students === "number") {
-          roomState.totalStudents = data.room.total_students;
-        }
-        if (data.room.fan_mode) {
-          roomState.fanMode = data.room.fan_mode;
-          roomState.fanOn = data.room.fan_mode === "on";
-        }
-        if (data.room.light_mode) {
-          roomState.lightMode = data.room.light_mode;
-          roomState.lightOn = data.room.light_mode === "on";
-        }
+        if (typeof data.room.temperature === "number") roomState.temperature = data.room.temperature;
+        if (typeof data.room.brightness === "number") roomState.brightness = data.room.brightness;
+        if (typeof data.room.attendance_count === "number") roomState.attendanceCount = data.room.attendance_count;
+        if (typeof data.room.total_students === "number") roomState.totalStudents = data.room.total_students;
+        if (data.room.fan_mode) { roomState.fanMode = data.room.fan_mode; roomState.fanOn = data.room.fan_mode === "on"; }
+        if (data.room.light_mode) { roomState.lightMode = data.room.light_mode; roomState.lightOn = data.room.light_mode === "on"; }
         renderRoomState();
       }
 
@@ -3478,18 +2816,11 @@ document.addEventListener("DOMContentLoaded", () => {
         renderStoredExamsAndGrades();
       }
 
-      localStorage.setItem(LAST_ATTENDANCE_DATE_KEY, todayStr);
       currentAttendanceDate = todayStr;
       updateAttendanceHeaderUI();
       renderAttendanceDaysDivs();
 
-      if (isNewDay && canToggleAttendance()) {
-        resetAllStudentsPresentForNewDay(todayStr);
-      }
-
-      if (canAccessLogsTab()) {
-        applyRolePermissionsUI();
-      }
+      if (canAccessLogsTab()) applyRolePermissionsUI();
     } catch (_) {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
       renderAttendanceDaysDivs();
@@ -3509,9 +2840,6 @@ document.addEventListener("DOMContentLoaded", () => {
   applyRolePermissionsUI();
 
   verifyExistingSession().then(() => {
-    if (isAuthenticated()) {
-      checkDayRolloverAndSync();
-      syncWithBackend();
-    }
+    if (isAuthenticated()) syncWithBackend();
   });
 });
