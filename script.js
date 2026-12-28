@@ -413,18 +413,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const ownerUsersRoleList = document.getElementById("ownerUsersRoleList");
 
   let curriculumData = [
-    { subject: "لغة عربية", lesson: "الأدب في العصر الأموي - اسم المفعول - البطل الحر - المحسنات البديعية" },
-    { subject: "لغة إنجليزية", lesson: "Unit 5 L.1" },
-    { subject: "علوم متكاملة", lesson: "التفاعلات الكيميائية في الغلاف الجوي" },
-    { subject: "فلسفة ومنطق", lesson: "الموقف الفلسفي - مربع ارسطو" },
-    { subject: "لغة فرنسية", lesson: "(Unité 2 - Leçon 3)" },
-    { subject: "لغة ألمانية", lesson: "Familie und Freunde" },
-    { subject: "رياضيات", lesson: "اشارة الدالة - الزوايا المنتسبة - تطبيقات التشابه في الدائرة" },
-    { subject: "تاريخ", lesson: "الحياة الادارية والسياسية في مصر الفرعونية" },
-    { subject: "برمجة", lesson: "الدوائر المنطقية" },
-    { subject: "تربية دينية إسلامية", lesson: "الرسول صلى الله عليه وسلم زوجا" },
-    { subject: "تربية دينية مسيحية", lesson: "المحبة المسيحية وقبول الآخر" },
-    { subject: "أنشطة", lesson: "الأنشطة المدرسية والطلابية" }
+    { subject: "لغة عربية", lesson: "تم الانتهاء من منهج اللغة العربية" },
+    { subject: "لغة إنجليزية", lesson: "The English language curriculum has been completed" },
+    { subject: "علوم متكاملة", lesson: "تم الانتهاء من منهج العلوم المتكاملة" },
+    { subject: "فلسفة ومنطق", lesson: "تم الانتهاء من منهج الفلسفة - تم الانتهاء من منهج المنطق" },
+    { subject: "لغة فرنسية", lesson: "Le programme de langue française est terminé" },
+    { subject: "لغة ألمانية", lesson: "Der Deutschlehrplan wurde abgeschlossen" },
+    { subject: "رياضيات", lesson: "تم الانتهاء من منهج الرياضيات" },
+    { subject: "تاريخ", lesson: "تم الانتهاء من منهج التاريخ" },
+    { subject: "برمجة", lesson: "تم الانتهاء من منهج البرمجة" },
+    { subject: "تربية دينية إسلامية", lesson: "تم الانتهاء من منهج التربية الدينية الاسلامية" },
+    { subject: "تربية دينية مسيحية", lesson: "تم الانتهاء من منهج التربية الدينية المسيحية" },
+    { subject: "أنشطة", lesson: "تم الانتهاء من الانشطة المدرسية" }
   ];
 
   const curriculumGrid = document.getElementById("curriculumGrid");
