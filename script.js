@@ -1195,8 +1195,10 @@ document.addEventListener("DOMContentLoaded", () => {
           const createdText = ex.created_at ? new Date(ex.created_at).toLocaleString("ar-EG") : "--";
           const questionsSummary = questions
             .map((q, idx) => {
-              const correctOpt = Array.isArray(q.options) ? q.options[q.correct_index] || "" : "";
-              return `<div style="margin-top: 6px; font-size: 0.9rem;">${idx + 1}. ${escapeHTML(q.question_text)} — <strong>الإجابة الصحيحة: ${escapeHTML(correctOpt)}</strong></div>`;
+              const answerText = q.type === "essay"
+                ? `مقالي (${Number(q.points) || 1} درجة)${q.model_answer ? ` — <strong>الإجابة النموذجية: ${escapeHTML(q.model_answer)}</strong>` : ""}`
+                : `<strong>الإجابة الصحيحة: ${escapeHTML(Array.isArray(q.options) ? q.options[q.correct_index] || "" : "")}</strong>`;
+              return `<div class="essay-text" style="margin-top: 6px; font-size: 0.9rem;">${idx + 1}. ${escapeHTML(q.question_text)} — ${answerText}</div>`;
             })
             .join("");
 
@@ -1231,9 +1233,74 @@ document.addEventListener("DOMContentLoaded", () => {
             <td>${escapeHTML(dt)}</td>
           `;
           storedGradesTableBody.appendChild(tr);
+          if (Array.isArray(g.essays) && g.essays.length) appendEssayReview(g, tr);
         });
       }
     }
+  }
+
+  // اللوحة المفتوحة واللي المدرس كتبه فيها بيفضلوا حتى لو الجدول اترسم تاني
+  const openEssayReviews = new Set();
+  const essayMarkDrafts = {};
+
+  function appendEssayReview(grade, row) {
+    const canGrade = canCreateExam();
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = `btn btn-sm essay-review-btn ${grade.pending ? "btn-primary" : "btn-secondary"}`;
+    toggle.style.marginInlineStart = "8px";
+    toggle.textContent = !canGrade ? "عرض المقالي" : grade.pending ? "صحّح المقالي" : "تعديل التصحيح";
+    row.cells[3].appendChild(toggle);
+
+    const panelRow = document.createElement("tr");
+    panelRow.className = "essay-review-row";
+    panelRow.classList.toggle("hidden", !openEssayReviews.has(grade.id));
+    const cell = document.createElement("td");
+    cell.colSpan = 5;
+    cell.style.whiteSpace = "normal";
+    const form = document.createElement("form");
+    form.innerHTML = grade.essays.map((essay, i) => {
+      const value = essayMarkDrafts[grade.id]?.[i] ?? essay.awarded ?? "";
+      return `
+        <div class="reply-item essay-text" style="text-align:right;margin-bottom:10px;"><strong>${escapeHTML(essay.question)}</strong>
+<span class="muted">إجابة الطالب:</span> ${essay.answer ? escapeHTML(essay.answer) : "لم يجب"}${essay.model_answer ? `
+<span class="muted">الإجابة النموذجية:</span> ${escapeHTML(essay.model_answer)}` : ""}
+<label>الدرجة من ${Number(essay.points)}: <input type="number" class="input-field essay-mark" style="width:90px;margin:0;" min="0" max="${Number(essay.points)}" step="1" value="${escapeHTML(value)}" ${canGrade ? "required" : "disabled"} /></label></div>`;
+    }).join("") + (canGrade ? `<button type="submit" class="btn btn-primary btn-sm">حفظ التصحيح</button>` : "");
+    cell.appendChild(form);
+    panelRow.appendChild(cell);
+    storedGradesTableBody.appendChild(panelRow);
+
+    toggle.addEventListener("click", () => {
+      const hidden = panelRow.classList.toggle("hidden");
+      if (hidden) openEssayReviews.delete(grade.id);
+      else openEssayReviews.add(grade.id);
+    });
+    form.addEventListener("input", () => {
+      essayMarkDrafts[grade.id] = Array.from(form.querySelectorAll(".essay-mark"), (input) => input.value);
+    });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const marks = Array.from(form.querySelectorAll(".essay-mark"), (input) => Number(input.value));
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/grades/${grade.id}/essays`, {
+          method: "PUT",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ marks })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(extractErrorMessage(data, "تعذر حفظ التصحيح"), "error");
+          return;
+        }
+        delete essayMarkDrafts[grade.id];
+        openEssayReviews.delete(grade.id);
+        showToast(`تم حفظ التصحيح: ${data.score} من ${data.total}`, "success");
+        loadLogsDataFromBackend();
+      } catch (_) {
+        showToast("تعذر الاتصال بالسيرفر", "error");
+      }
+    });
   }
 
   function renderActivityLogsList() {
@@ -1934,17 +2001,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const examDurationInput = document.getElementById("examDurationInput");
 
-  function createDraftQuestionBlock(index) {
+  function createDraftQuestionBlock(index, type = "mcq") {
     const block = document.createElement("div");
     block.className = "question-card draft-exam-question";
     block.style.marginBottom = "12px";
-    block.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-        <strong>سؤال #${index}</strong>
-        <button type="button" class="btn btn-secondary btn-sm remove-draft-q-btn">حذف السؤال</button>
-      </div>
-      <label>نص السؤال</label>
-      <input type="text" class="input-field draft-q-text" placeholder="اكتب نص السؤال هنا..." required />
+    block.dataset.type = type;
+    const essayFields = `
+      <label>درجة السؤال</label>
+      <input type="number" class="input-field draft-q-points" min="1" max="100" step="1" value="5" style="width:120px;" required />
+      <label>الإجابة النموذجية (اختياري، بتظهر للمدرس بس)</label>
+      <textarea class="input-field draft-q-model" rows="3" style="margin-bottom:0;"></textarea>
+    `;
+    const mcqFields = `
       <div class="cards-grid two-col">
         <div><label>الاختيار 1</label><input type="text" class="input-field draft-q-opt" placeholder="الاختيار الأول" required /></div>
         <div><label>الاختيار 2</label><input type="text" class="input-field draft-q-opt" placeholder="الاختيار الثاني" required /></div>
@@ -1958,6 +2026,15 @@ document.addEventListener("DOMContentLoaded", () => {
         <option value="2">الاختيار 3</option>
         <option value="3">الاختيار 4</option>
       </select>
+    `;
+    block.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <strong>${type === "essay" ? "سؤال مقالي" : "سؤال"} #${index}</strong>
+        <button type="button" class="btn btn-secondary btn-sm remove-draft-q-btn">حذف السؤال</button>
+      </div>
+      <label>نص السؤال</label>
+      <input type="text" class="input-field draft-q-text" placeholder="اكتب نص السؤال هنا..." required />
+      ${type === "essay" ? essayFields : mcqFields}
     `;
     const removeBtn = block.querySelector(".remove-draft-q-btn");
     if (removeBtn) {
@@ -1978,7 +2055,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!examDraftQuestionsContainer) return;
     Array.from(examDraftQuestionsContainer.children).forEach((child, idx) => {
       const labelEl = child.querySelector("strong");
-      if (labelEl) labelEl.textContent = `سؤال #${idx + 1}`;
+      if (labelEl) labelEl.textContent = `${child.dataset.type === "essay" ? "سؤال مقالي" : "سؤال"} #${idx + 1}`;
     });
   }
 
@@ -1992,6 +2069,17 @@ document.addEventListener("DOMContentLoaded", () => {
     addExamQuestionBtn.addEventListener("click", () => {
       if (!isAuthenticated()) { promptLoginRequired(); return; }
       examDraftQuestionsContainer.appendChild(createDraftQuestionBlock(examDraftQuestionsContainer.children.length + 1));
+    });
+  }
+
+  const addEssayQuestionBtn = document.getElementById("addEssayQuestionBtn");
+  if (addEssayQuestionBtn && examDraftQuestionsContainer) {
+    addEssayQuestionBtn.addEventListener("click", () => {
+      if (!isAuthenticated()) { promptLoginRequired(); return; }
+      // لو أول سؤال لسه فاضي، السؤال المقالي ياخد مكانه
+      const only = examDraftQuestionsContainer.children.length === 1 ? examDraftQuestionsContainer.firstElementChild : null;
+      if (only && only.dataset.type === "mcq" && Array.from(only.querySelectorAll("input")).every((input) => !input.value.trim())) only.remove();
+      examDraftQuestionsContainer.appendChild(createDraftQuestionBlock(examDraftQuestionsContainer.children.length + 1, "essay"));
     });
   }
 
@@ -2014,6 +2102,16 @@ document.addEventListener("DOMContentLoaded", () => {
       for (let i = 0; i < questionBlocks.length; i += 1) {
         const block = questionBlocks[i];
         const qText = (block.querySelector(".draft-q-text")?.value || "").trim();
+        if (block.dataset.type === "essay") {
+          const points = Number(block.querySelector(".draft-q-points")?.value);
+          if (!qText || !Number.isInteger(points) || points < 1 || points > 100) {
+            showToast(`تأكد من نص السؤال #${i + 1} ودرجته (من 1 إلى 100)`, "error");
+            return;
+          }
+          const modelAnswer = (block.querySelector(".draft-q-model")?.value || "").trim();
+          questionsPayload.push({ type: "essay", question_text: qText, points, model_answer: modelAnswer || null });
+          continue;
+        }
         const inputs = Array.from(block.querySelectorAll(".draft-q-opt")).map((inp) => inp.value.trim());
         const options = inputs.filter(Boolean);
         const rawCorrectIndex = Number(block.querySelector(".draft-q-correct")?.value || 0);
@@ -2122,15 +2220,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const correct = result ? result.correct[idx] : undefined;
     const locked = Boolean(result || session.expired || session.submitting || session.saving);
     const answeredCount = Object.keys(session.answers).length;
+    const essay = question.type === "essay";
 
     examPlayerTitle.textContent = exam.title || "اختبار";
     examPlayerMeta.textContent =
       `المادة: ${exam.subject || ""} • بواسطة: ${exam.created_by || "مدرس"} • أجبت ${answeredCount} من ${questions.length}` +
-      (result ? ` • نتيجتك: ${result.score} من ${result.total}` : "");
+      (result ? ` • نتيجتك: ${result.score} من ${result.total}${result.pending ? " (قبل تصحيح المقالي)" : ""}` : "");
     examProgressFill.style.width = `${questions.length ? (answeredCount / questions.length) * 100 : 0}%`;
 
     examStatusBar.className = "exam-status-banner";
-    if (result) {
+    if (result && essay) {
+      examStatusBar.textContent = chosen === undefined ? "لم تتم الإجابة" : "سؤال مقالي: المدرس هو اللي بيصححه";
+    } else if (result) {
       const isRight = chosen === correct;
       examStatusBar.classList.add(isRight ? "correct" : "wrong");
       examStatusBar.textContent = isRight ? "إجابة صحيحة" : chosen === undefined ? "لم تتم الإجابة" : "إجابة خاطئة";
@@ -2140,7 +2241,26 @@ document.addEventListener("DOMContentLoaded", () => {
     examQuestionText.textContent = question.question_text || "";
 
     examOptionsList.innerHTML = "";
-    options.forEach((optionText, optionIndex) => {
+    if (essay) {
+      const box = document.createElement("textarea");
+      box.className = "input-field essay-answer";
+      box.placeholder = "اكتب إجابتك هنا...";
+      box.maxLength = 5000;
+      box.dir = "auto";
+      box.value = chosen ?? "";
+      box.disabled = locked;
+      box.addEventListener("input", () => {
+        if (box.value.trim()) session.answers[idx] = box.value;
+        else delete session.answers[idx];
+        // من غير إعادة رسم الصفحة عشان المؤشر ميخرجش من مربع الكتابة
+        const count = Object.keys(session.answers).length;
+        examPlayerMeta.textContent = examPlayerMeta.textContent.replace(/أجبت \d+ من/, `أجبت ${count} من`);
+        examProgressFill.style.width = `${(count / questions.length) * 100}%`;
+        examNavigatorGrid.children[idx]?.classList.toggle("answered", session.answers[idx] !== undefined);
+      });
+      examOptionsList.appendChild(box);
+    }
+    (essay ? [] : options).forEach((optionText, optionIndex) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "exam-option-btn";
@@ -2169,7 +2289,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "exam-nav-num";
-      if (result && session.answers[qIdx] !== result.correct[qIdx]) btn.classList.add("wrong");
+      if (result && questions[qIdx].type !== "essay" && session.answers[qIdx] !== result.correct[qIdx]) btn.classList.add("wrong");
       else if (session.answers[qIdx] !== undefined) btn.classList.add("answered");
       if (qIdx === idx) btn.classList.add("current");
       btn.textContent = String(qIdx + 1);
@@ -2221,10 +2341,10 @@ document.addEventListener("DOMContentLoaded", () => {
         showToast(extractErrorMessage(data, "تعذر تسليم الاختبار"), "error");
         return;
       }
-      session.result = { score: data.score, total: data.total, correct: data.correct_indexes || [] };
+      session.result = { score: data.score, total: data.total, pending: Boolean(data.pending), correct: data.correct_indexes || [] };
       pausedExamIds.delete(String(exam.id));
-      lastExamScores[String(exam.id)] = { score: data.score, total: data.total };
-      showToast(`درجتك: ${data.score} من ${data.total}`, "success");
+      lastExamScores[String(exam.id)] = { score: data.score, total: data.total, pending: Boolean(data.pending) };
+      showToast(data.pending ? "تم تسليم الاختبار. درجتك النهائية هتظهر بعد تصحيح المقالي." : `درجتك: ${data.score} من ${data.total}`, "success");
       loadLogsDataFromBackend();
     } catch (_) {
       showToast("تعذر الاتصال بالسيرفر. إجاباتك موجودة، اضغط تسليم مرة أخرى.", "error");
@@ -2248,7 +2368,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function startExamSession(exam, draft = null) {
     const answers = {};
     (draft?.answers || []).slice(0, exam.questions.length).forEach((value, i) => {
-      if (Number.isInteger(value)) answers[i] = value;
+      if (Number.isInteger(value) || (typeof value === "string" && value.trim())) answers[i] = value;
     });
     const fullSeconds = (Number(exam.duration_minutes) || 0) * 60;
     // المؤقت بيكمل من الوقت اللي كان باقي وقت التعليق
@@ -2300,7 +2420,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function openExamResumeDialog(exam, draft) {
     pendingResume = { exam, draft };
-    const answered = draft.answers.filter((value) => Number.isInteger(value)).length;
+    const answered = draft.answers.filter((value) => Number.isInteger(value) || (typeof value === "string" && value.trim())).length;
     const timeText = Number.isInteger(draft.seconds_left) ? `، والوقت المتبقي ${formatSeconds(draft.seconds_left)}` : "";
     examResumeText.textContent = `${exam.title}: أجبت على ${answered} من ${exam.questions.length}${timeText}.`;
     openModal(examResumeModal);
@@ -2426,7 +2546,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <span>المادة: <strong>${escapeHTML(exam.subject || "")}</strong> • بواسطة: ${escapeHTML(exam.created_by || "مدرس")}</span>
           <div style="display:flex;gap:8px;align-items:center;">
             ${paused ? `<span class="badge">معلّق</span>` : ""}
-            ${lastScore ? `<span class="teacher-badge">درجتك: ${Number(lastScore.score)}/${Number(lastScore.total)}</span>` : ""}
+            ${lastScore ? `<span class="teacher-badge">${lastScore.pending ? "في انتظار تصحيح المقالي" : `درجتك: ${Number(lastScore.score)}/${Number(lastScore.total)}`}</span>` : ""}
             ${canDeleteExam ? `<button type="button" class="btn btn-secondary btn-sm delete-exam-btn" data-exam-id="${escapeHTML(exam.id)}">حذف</button>` : ""}
           </div>
         </div>
