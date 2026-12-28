@@ -413,18 +413,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const ownerUsersRoleList = document.getElementById("ownerUsersRoleList");
 
   let curriculumData = [
-    { subject: "لغة عربية", lesson: "تم الانتهاء من منهج اللغة العربية" },
-    { subject: "لغة إنجليزية", lesson: "The English language curriculum has been completed" },
-    { subject: "علوم متكاملة", lesson: "تم الانتهاء من منهج العلوم المتكاملة" },
-    { subject: "فلسفة ومنطق", lesson: "تم الانتهاء من منهج الفلسفة - تم الانتهاء من منهج المنطق" },
-    { subject: "لغة فرنسية", lesson: "Le programme de langue française est terminé" },
-    { subject: "لغة ألمانية", lesson: "Der Deutschlehrplan wurde abgeschlossen" },
-    { subject: "رياضيات", lesson: "تم الانتهاء من منهج الرياضيات" },
-    { subject: "تاريخ", lesson: "تم الانتهاء من منهج التاريخ" },
-    { subject: "برمجة", lesson: "تم الانتهاء من منهج البرمجة" },
-    { subject: "تربية دينية إسلامية", lesson: "تم الانتهاء من منهج التربية الدينية الاسلامية" },
-    { subject: "تربية دينية مسيحية", lesson: "تم الانتهاء من منهج التربية الدينية المسيحية" },
-    { subject: "أنشطة", lesson: "تم الانتهاء من الانشطة المدرسية" }
+    { subject: "لغة عربية", lesson: "الأدب في العصر الأموي - اسم المفعول - البطل الحر - المحسنات البديعية" },
+    { subject: "لغة إنجليزية", lesson: "Unit 5 L.1" },
+    { subject: "علوم متكاملة", lesson: "التفاعلات الكيميائية في الغلاف الجوي" },
+    { subject: "فلسفة ومنطق", lesson: "الموقف الفلسفي - مربع ارسطو" },
+    { subject: "لغة فرنسية", lesson: "(Unité 2 - Leçon 3)" },
+    { subject: "لغة ألمانية", lesson: "Familie und Freunde" },
+    { subject: "رياضيات", lesson: "اشارة الدالة - الزوايا المنتسبة - تطبيقات التشابه في الدائرة" },
+    { subject: "تاريخ", lesson: "الحياة الادارية والسياسية في مصر الفرعونية" },
+    { subject: "برمجة", lesson: "الدوائر المنطقية" },
+    { subject: "تربية دينية إسلامية", lesson: "الرسول صلى الله عليه وسلم زوجا" },
+    { subject: "تربية دينية مسيحية", lesson: "المحبة المسيحية وقبول الآخر" },
+    { subject: "أنشطة", lesson: "الأنشطة المدرسية والطلابية" }
   ];
 
   const curriculumGrid = document.getElementById("curriculumGrid");
@@ -1768,7 +1768,164 @@ document.addEventListener("DOMContentLoaded", () => {
     renderExams();
     renderStoredExamsAndGrades();
     renderActivityLogsList();
+    if (loggedIn) loadSummaries();
   }
+
+  // ===================== الملخصات =====================
+  const MAX_SUMMARY_BYTES = 5 * 1024 * 1024;
+  const summaryForm = document.getElementById("summaryForm");
+  const summarySubjectSelect = document.getElementById("summarySubjectSelect");
+  const summaryTitleInput = document.getElementById("summaryTitleInput");
+  const summaryFilesInput = document.getElementById("summaryFilesInput");
+  const summarySubmitBtn = document.getElementById("summarySubmitBtn");
+  const summaryFilterSelect = document.getElementById("summaryFilterSelect");
+  const summariesList = document.getElementById("summariesList");
+  let summariesData = null;
+  let summariesFailed = false;
+
+  summaryFilterSelect.add(new Option("كل المواد", ""));
+  curriculumData.forEach(({ subject }) => {
+    summarySubjectSelect.add(new Option(subject, subject));
+    summaryFilterSelect.add(new Option(subject, subject));
+  });
+
+  function formatFileSize(bytes) {
+    return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} ميجابايت` : `${Math.max(1, Math.round(bytes / 1024))} كيلوبايت`;
+  }
+
+  async function loadSummaries() {
+    if (!isAuthenticated()) return;
+    renderSummaries();
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/summaries`, { headers: authHeaders() });
+      if (!res.ok) throw new Error("Bad response");
+      summariesData = (await res.json()).summaries;
+      summariesFailed = false;
+    } catch (_) {
+      summariesFailed = true;
+    }
+    renderSummaries();
+  }
+
+  function renderSummaries() {
+    const note = (text) => { summariesList.innerHTML = `<div class="question-card"><p class="muted">${text}</p></div>`; };
+    if (!summariesData) {
+      note(summariesFailed ? "تعذر تحميل الملخصات. تأكد من الاتصال وافتح التاب مرة أخرى." : "جاري التحميل...");
+      return;
+    }
+    const subject = summaryFilterSelect.value;
+    const visible = summariesData.filter((item) => !subject || item.subject === subject);
+    if (!visible.length) { note("لا توجد ملخصات حتى الآن."); return; }
+
+    summariesList.innerHTML = "";
+    visible.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "question-card";
+      const created = item.created_at ? new Date(item.created_at).toLocaleDateString("ar-EG") : "";
+      card.innerHTML = `
+        <div class="question-meta">
+          <span>المادة: <strong>${escapeHTML(item.subject)}</strong> • ${escapeHTML(item.author)}</span>
+          <span class="badge">${item.content_type === "application/pdf" ? "PDF" : "صورة"}</span>
+        </div>
+        <h3 class="question-title essay-text"><bdi>${escapeHTML(item.title)}</bdi></h3>
+        <p class="muted essay-text" style="font-size:0.85rem;"><bdi>${escapeHTML(item.filename)}</bdi> • ${formatFileSize(item.size)} • ${escapeHTML(created)}</p>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm open-summary-btn">فتح الملف</button>
+          ${item.can_delete ? `<button type="button" class="btn btn-secondary btn-sm delete-summary-btn">حذف</button>` : ""}
+        </div>
+      `;
+      card.querySelector(".open-summary-btn").addEventListener("click", () => openSummary(item));
+      card.querySelector(".delete-summary-btn")?.addEventListener("click", () => deleteSummary(item));
+      summariesList.appendChild(card);
+    });
+  }
+
+  async function openSummary(item) {
+    // التاب لازم تتفتح مع الضغطة نفسها، وإلا المتصفح بيمنعها
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/summaries/${item.id}/link`, { method: "POST", headers: authHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractErrorMessage(data, "تعذر فتح الملف"));
+      const url = `${API_BASE_URL}${data.path}`;
+      if (tab) tab.location.replace(url);
+      else window.location.assign(url);
+    } catch (err) {
+      tab?.close();
+      showToast(err instanceof TypeError ? "تعذر الاتصال بالسيرفر" : err.message, "error");
+    }
+  }
+
+  async function deleteSummary(item) {
+    if (!window.confirm(`حذف الملخص «${item.title}»؟`)) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/summaries/${item.id}`, { method: "DELETE", headers: authHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { showToast(extractErrorMessage(data, "تعذر حذف الملف"), "error"); return; }
+      summariesData = data.summaries;
+      renderSummaries();
+      showToast("تم حذف الملخص", "info");
+    } catch (_) {
+      showToast("تعذر الاتصال بالسيرفر", "error");
+    }
+  }
+
+  // الصور الكبيرة (صور الموبايل) بتتصغر تلقائي، والـ PDF بيترفع زي ما هو
+  function readSummaryFile(file) {
+    if (file.size <= MAX_SUMMARY_BYTES) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("فشل قراءة الملف"));
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.readAsDataURL(file);
+      });
+    }
+    if (file.type.startsWith("image/")) return compressImageFileToDataURL(file, 2400, 0.85);
+    return Promise.reject(new Error(`الملف «${file.name}» أكبر من 5 ميجابايت`));
+  }
+
+  summaryFilterSelect.addEventListener("change", renderSummaries);
+  summaryForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!isAuthenticated()) { promptLoginRequired(); return; }
+    const files = Array.from(summaryFilesInput.files);
+    const title = summaryTitleInput.value.trim();
+    if (!title || !files.length) { showToast("اكتب العنوان واختر ملف", "error"); return; }
+
+    summarySubmitBtn.disabled = true;
+    let done = 0;
+    try {
+      for (const file of files) {
+        summarySubmitBtn.textContent = `جاري الرفع ${done + 1} من ${files.length}...`;
+        const res = await fetch(`${API_BASE_URL}/api/summaries`, {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            subject: summarySubjectSelect.value,
+            title: files.length > 1 ? `${title.slice(0, 190)} (${done + 1})` : title,
+            filename: file.name,
+            data: await readSummaryFile(file)
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(extractErrorMessage(data, "تعذر رفع الملف"));
+        summariesData = data.summaries;
+        done += 1;
+      }
+      summaryForm.reset();
+      summaryFilterSelect.value = "";
+      showToast("تم رفع الملخص", "success");
+    } catch (err) {
+      const message = err instanceof TypeError ? "تعذر الاتصال بالسيرفر" : err.message;
+      // لو جزء من الملفات اترفع، نسيب الفورم زي ما هي ونقول كام واحد وصل
+      showToast(done ? `اترفع ${done} من ${files.length}. ${message}` : message, "error");
+    } finally {
+      summarySubmitBtn.disabled = false;
+      summarySubmitBtn.textContent = "رفع الملخص";
+      renderSummaries();
+    }
+  });
 
   async function loadOwnerDbStudents() {
     if (!isOwner() || !ownerDbStudentsList) return;
@@ -2604,6 +2761,7 @@ document.addEventListener("DOMContentLoaded", () => {
     navButtons.forEach((b) => b.classList.toggle("active", b.dataset.page === targetId));
     pages.forEach((page) => page.classList.toggle("active", page.id === targetId));
     if (saveToStorage) localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, targetId);
+    if (targetId === "summaries-page") loadSummaries();
     if (targetId === "logs-page" && canAccessLogsTab()) {
       renderStudentsRolesPanelVisibility();
       renderLogsTeacherVisibilityControls();
