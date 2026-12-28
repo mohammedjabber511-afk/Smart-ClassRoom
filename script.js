@@ -24,6 +24,12 @@ document.addEventListener("DOMContentLoaded", () => {
     { key: "activity", label: "سجل النشاطات" }
   ];
 
+  const viewedDay = new URLSearchParams(window.location.search).get("attendance_day");
+  if (viewedDay) {
+    showAttendanceDayViewer(viewedDay);
+    return;
+  }
+
   const navButtons = document.querySelectorAll(".nav-btn");
   const pages = document.querySelectorAll(".page");
   const themeToggleBtn = document.getElementById("themeToggleBtn");
@@ -453,6 +459,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   let examsData = [];
+  let pausedExamIds = new Set();
+  let lastExamScores = {};
+  let examsLoadFailed = false;
   let gradesData = [];
   let logsEntries = [];
 
@@ -564,7 +573,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let periodsAttendanceGrid = createEmptyPeriodsGrid();
   let attendanceDaysList = [];
   let attendanceLoadedDate = "";
-  const expandedAttendanceDays = new Set();
 
   function getStudentPeriodStatuses(studentId, periodsGridObj = periodsAttendanceGrid) {
     const statuses = {};
@@ -700,22 +708,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     attendanceDaysList.forEach((dayItem) => {
-      const isExpanded = expandedAttendanceDays.has(dayItem.date);
       const dayWeekday = getArabicWeekdayName(dayItem.date);
-
-      const absentList = Array.isArray(dayItem.absent_students)
-        ? dayItem.absent_students
-        : (dayItem.absent_names || []).map((name, idx) => ({ seat_number: idx + 1, full_name: name, periods: [] }));
-      const escapedList = Array.isArray(dayItem.escaped_students)
-        ? dayItem.escaped_students
-        : (dayItem.escaped_names || []).map((name, idx) => ({ seat_number: idx + 1, full_name: name, periods: [] }));
-      const escapedCount = typeof dayItem.escaped_count === "number" ? dayItem.escaped_count : escapedList.length;
+      const escapedCount = typeof dayItem.escaped_count === "number"
+        ? dayItem.escaped_count
+        : (dayItem.escaped_students || dayItem.escaped_names || []).length;
 
       const dayDiv = document.createElement("div");
-      dayDiv.className = `attendance-day-card ${isExpanded ? "expanded" : ""}`;
-      dayDiv.setAttribute("role", "button");
+      dayDiv.className = "attendance-day-card";
+      dayDiv.setAttribute("role", "link");
       dayDiv.setAttribute("tabindex", "0");
-      dayDiv.setAttribute("aria-expanded", String(isExpanded));
 
       const headerDiv = document.createElement("div");
       headerDiv.className = "attendance-day-header";
@@ -730,7 +731,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const subInfo = document.createElement("div");
       subInfo.className = "muted";
       subInfo.style.fontSize = "0.84rem";
-      subInfo.textContent = isExpanded ? "اضغط لإخفاء قائمة الغياب والهروب" : "اضغط لعرض قائمة الغياب والهروب";
+      subInfo.textContent = "اضغط لفتح غياب اليوم في تبويب جديد";
 
       dateInfoDiv.appendChild(dateTitle);
       dateInfoDiv.appendChild(subInfo);
@@ -744,79 +745,89 @@ document.addEventListener("DOMContentLoaded", () => {
       headerDiv.appendChild(countBadge);
       dayDiv.appendChild(headerDiv);
 
-      const listContainer = document.createElement("div");
-      listContainer.className = `attendance-day-list ${isExpanded ? "" : "hidden"}`;
-
-      if (absentList.length === 0 && escapedList.length === 0) {
-        const emptyMsg = document.createElement("p");
-        emptyMsg.className = "muted";
-        emptyMsg.textContent = "لا يوجد غياب أو هروب في هذا اليوم.";
-        listContainer.appendChild(emptyMsg);
-      } else {
-        if (absentList.length > 0) {
-          const absHeading = document.createElement("p");
-          absHeading.className = "muted";
-          absHeading.style.fontSize = "0.85rem";
-          absHeading.style.marginBottom = "6px";
-          absHeading.textContent = "الغياب:";
-          listContainer.appendChild(absHeading);
-
-          const ul = document.createElement("ul");
-          ul.className = "absent-students-list";
-          absentList.forEach((st) => {
-            const periodText = Array.isArray(st.periods) && st.periods.length > 0 ? ` (الحصص: ${st.periods.join("، ")})` : "";
-            const li = document.createElement("li");
-            li.className = "absent-student-item";
-            li.innerHTML = `<span class="student-num">#${escapeHTML(st.seat_number)}</span> <span>${escapeHTML(st.full_name)}${escapeHTML(periodText)}</span>`;
-            ul.appendChild(li);
-          });
-          listContainer.appendChild(ul);
-        }
-
-        if (escapedList.length > 0) {
-          const escHeading = document.createElement("p");
-          escHeading.className = "muted";
-          escHeading.style.fontSize = "0.85rem";
-          escHeading.style.marginTop = absentList.length > 0 ? "10px" : "0";
-          escHeading.style.marginBottom = "6px";
-          escHeading.textContent = "الهروب (ه):";
-          listContainer.appendChild(escHeading);
-
-          const escUl = document.createElement("ul");
-          escUl.className = "absent-students-list";
-          escapedList.forEach((st) => {
-            const periodText = Array.isArray(st.periods) && st.periods.length > 0 ? ` (الحصص: ${st.periods.join("، ")})` : "";
-            const li = document.createElement("li");
-            li.className = "absent-student-item";
-            li.innerHTML = `<span class="attendance-tag escaped">ه</span> <span>${escapeHTML(st.full_name)}${escapeHTML(periodText)}</span>`;
-            escUl.appendChild(li);
-          });
-          listContainer.appendChild(escUl);
-        }
-      }
-
-      dayDiv.appendChild(listContainer);
-
-      const toggleDayExpansion = () => {
+      const openDay = () => {
         if (!isAuthenticated()) {
           promptLoginRequired();
           return;
         }
-        if (expandedAttendanceDays.has(dayItem.date)) expandedAttendanceDays.delete(dayItem.date);
-        else expandedAttendanceDays.add(dayItem.date);
-        renderAttendanceDaysDivs();
+        const url = new URL(window.location.href);
+        url.search = `?attendance_day=${dayItem.date}`;
+        url.hash = "";
+        window.open(url.href, "_blank", "noopener");
       };
 
-      dayDiv.addEventListener("click", toggleDayExpansion);
+      dayDiv.addEventListener("click", openDay);
       dayDiv.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          toggleDayExpansion();
+          openDay();
         }
       });
 
       attendanceDaysCardsGrid.appendChild(dayDiv);
     });
+  }
+
+  // تبويب غياب يوم محفوظ: عرض بس، من غير أي أزرار تعديل ومن غير تشغيل باقي التطبيق
+  async function showAttendanceDayViewer(isoDate) {
+    document.documentElement.setAttribute("data-theme", localStorage.getItem("smart_classroom_theme") || "light");
+    const root = document.createElement("main");
+    root.id = "attendanceViewer";
+    root.style.cssText = "max-width:1100px;margin:0 auto;padding:16px;";
+    document.body.replaceChildren(root);
+    const showMessage = (message) => {
+      root.innerHTML = `<div class="question-card"><p>${escapeHTML(message)}</p></div>`;
+    };
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return showMessage("تاريخ غير صالح.");
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!token) return showMessage("سجل الدخول من الصفحة الرئيسية ثم افتح اليوم مرة أخرى.");
+    document.title = `غياب ${isoDate}`;
+    showMessage("جاري تحميل الغياب...");
+
+    let data;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/attendance/day?date=${isoDate}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      data = await res.json().catch(() => ({}));
+      if (res.status === 401) return showMessage("انتهت الجلسة. سجل الدخول من الصفحة الرئيسية ثم افتح اليوم مرة أخرى.");
+      if (!res.ok) return showMessage(extractErrorMessage(data, "تعذر تحميل الغياب"));
+    } catch (_) {
+      return showMessage("تعذر الاتصال بالسيرفر. حدّث الصفحة للمحاولة مرة أخرى.");
+    }
+
+    const periodsBySeat = (list) => new Map(list.map((s) => [s.seat_number, new Set(s.periods)]));
+    const absent = periodsBySeat(data.absent_students);
+    const escaped = periodsBySeat(data.escaped_students);
+    const presentByPeriod = PERIODS.map(() => 0);
+
+    const rows = data.students.map((st) => {
+      const cells = PERIODS.map((p, i) => {
+        let [stateClass, symbol, label] = ["present", "ح", "حاضر"];
+        if (escaped.get(st.seat_number)?.has(p.num)) [stateClass, symbol, label] = ["escaped", "ه", "هروب"];
+        else if (absent.get(st.seat_number)?.has(p.num)) [stateClass, symbol, label] = ["absent", "غ", "غائب"];
+        else presentByPeriod[i] += 1;
+        return `<td class="period-cell"><span class="period-mark-btn ${stateClass}" style="display:inline-flex;align-items:center;justify-content:center;cursor:default" title="${p.label} (${label})">${symbol}</span></td>`;
+      }).join("");
+      return `<tr><td>${Number(st.seat_number)}</td><td class="period-student-name-cell">${escapeHTML(st.full_name)}</td>${cells}</tr>`;
+    }).join("");
+
+    root.innerHTML = `
+      <div class="section-header">
+        <div>
+          <h2>غياب ${escapeHTML(formatArabicFullDate(isoDate))}</h2>
+          <p class="muted">${isoDate} • الطلاب: ${Number(data.total_students)} • الغياب: ${Number(data.absent_count)} • الهروب: ${Number(data.escaped_count)} • آخر نسخة محفوظة</p>
+        </div>
+        <span class="badge">للقراءة فقط</span>
+      </div>
+      <div class="table-wrapper">
+        <table class="periods-attendance-table">
+          <thead><tr><th>م</th><th>اسم الطالب</th>${PERIODS.map((p) => `<th>${p.shortLabel}</th>`).join("")}</tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr class="period-summary-row"><td></td><td>الحاضرون</td>${presentByPeriod.map((n) => `<td>${n}</td>`).join("")}</tr></tfoot>
+        </table>
+      </div>`;
   }
 
   function renderPeriodsSheetTable() {
@@ -2002,6 +2013,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const examPrevBtn = document.getElementById("examPrevBtn");
   const examNextBtn = document.getElementById("examNextBtn");
   const examSubmitBtn = document.getElementById("examSubmitBtn");
+  const examPauseBtn = document.getElementById("examPauseBtn");
+  const examRetakeBtn = document.getElementById("examRetakeBtn");
+  const examResumeModal = document.getElementById("examResumeModal");
+  const examResumeText = document.getElementById("examResumeText");
+  const examResumeContinueBtn = document.getElementById("examResumeContinueBtn");
+  const examResumeRestartBtn = document.getElementById("examResumeRestartBtn");
+  let examOpening = false;
+  let pendingResume = null;
 
   function updateExamTimer() {
     const { session } = examPlayerState;
@@ -2012,7 +2031,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const secondsLeft = Math.max(0, Math.ceil((session.deadline - Date.now()) / 1000));
     examTimerBadge.textContent = formatSeconds(secondsLeft);
-    if (secondsLeft === 0 && !session.expired) {
+    if (secondsLeft === 0 && !session.expired && !session.saving) {
       session.expired = true;
       showToast("انتهى وقت الاختبار، جاري تسليم إجاباتك.", "info");
       submitExamPlayerAnswers();
@@ -2031,7 +2050,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const chosen = session.answers[idx];
     const result = session.result;
     const correct = result ? result.correct[idx] : undefined;
-    const locked = Boolean(result || session.expired || session.submitting);
+    const locked = Boolean(result || session.expired || session.submitting || session.saving);
     const answeredCount = Object.keys(session.answers).length;
 
     examPlayerTitle.textContent = exam.title || "اختبار";
@@ -2091,14 +2110,18 @@ document.addEventListener("DOMContentLoaded", () => {
     examPrevBtn.disabled = idx === 0;
     examNextBtn.disabled = idx >= questions.length - 1;
     examSubmitBtn.classList.toggle("hidden", Boolean(result));
-    examSubmitBtn.disabled = session.submitting;
+    examSubmitBtn.disabled = session.submitting || session.saving;
     examSubmitBtn.textContent = session.submitting ? "جاري التسليم..." : "تسليم الاختبار";
+    examPauseBtn.classList.toggle("hidden", Boolean(result || session.expired));
+    examPauseBtn.disabled = session.submitting || session.saving;
+    examPauseBtn.textContent = session.saving ? "جاري الحفظ..." : "استكمال لاحقًا";
+    examRetakeBtn.classList.toggle("hidden", !result);
     updateExamTimer();
   }
 
   async function submitExamPlayerAnswers() {
     const { exam, session } = examPlayerState;
-    if (!exam || !session || session.result || session.submitting || !isAuthenticated()) return;
+    if (!exam || !session || session.result || session.submitting || session.saving || !isAuthenticated()) return;
     const questions = Array.isArray(exam.questions) ? exam.questions : [];
 
     if (!session.expired) {
@@ -2129,6 +2152,8 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       session.result = { score: data.score, total: data.total, correct: data.correct_indexes || [] };
+      pausedExamIds.delete(String(exam.id));
+      lastExamScores[String(exam.id)] = { score: data.score, total: data.total };
       showToast(`درجتك: ${data.score} من ${data.total}`, "success");
       loadLogsDataFromBackend();
     } catch (_) {
@@ -2140,28 +2165,160 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function openExamPlayer(exam) {
+  function showExamPlayer(exam, startIndex = 0) {
+    examPlayerState.exam = exam;
+    examPlayerState.session = examSessionsById[exam.id];
+    examPlayerState.currentIndex = startIndex;
+    renderExamPlayer();
+    openModal(examPlayerModal);
+    renderExams();
+  }
+
+  // draft = المحاولة اللي الطالب علّقها، أو null لمحاولة جديدة
+  function startExamSession(exam, draft = null) {
+    const answers = {};
+    (draft?.answers || []).slice(0, exam.questions.length).forEach((value, i) => {
+      if (Number.isInteger(value)) answers[i] = value;
+    });
+    const fullSeconds = (Number(exam.duration_minutes) || 0) * 60;
+    // المؤقت بيكمل من الوقت اللي كان باقي وقت التعليق
+    const secondsLeft = Number.isInteger(draft?.seconds_left) ? draft.seconds_left : fullSeconds;
+    examSessionsById[exam.id] = {
+      answers,
+      result: null,
+      submitting: false,
+      saving: false,
+      expired: false,
+      deadline: fullSeconds > 0 ? Date.now() + secondsLeft * 1000 : null
+    };
+    showExamPlayer(exam, draft?.current_index || 0);
+  }
+
+  async function openExamPlayer(exam) {
     if (!isAuthenticated()) { promptLoginRequired(); return; }
     if (!Array.isArray(exam.questions) || exam.questions.length === 0) {
       showToast("هذا الاختبار لا يحتوي على أسئلة.", "error");
       return;
     }
-    if (!examSessionsById[exam.id]) {
-      const minutes = Number(exam.duration_minutes) || 0;
-      examSessionsById[exam.id] = {
-        answers: {},
-        result: null,
-        submitting: false,
-        expired: false,
-        deadline: minutes > 0 ? Date.now() + minutes * 60_000 : null
-      };
+    if (examSessionsById[exam.id]) { showExamPlayer(exam); return; }
+    if (examOpening) return;
+
+    examOpening = true;
+    let draft = null;
+    let loaded = false;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/exams/${exam.id}/draft`, { headers: authHeaders(), signal: controller.signal });
+      if (res.ok) {
+        draft = (await res.json()).draft;
+        loaded = true;
+      }
+    } catch (_) {}
+    clearTimeout(timeoutId);
+    examOpening = false;
+
+    // لو فيه محاولة معلّقة ومقدرناش نجيبها، ما نبدأش من الصفر من غير ما الطالب يعرف
+    if (!loaded && pausedExamIds.has(String(exam.id))) {
+      showToast("تعذر تحميل إجاباتك المحفوظة. تأكد من الاتصال وحاول مرة أخرى.", "error");
+      return;
     }
-    examPlayerState.exam = exam;
-    examPlayerState.session = examSessionsById[exam.id];
-    examPlayerState.currentIndex = 0;
-    renderExamPlayer();
-    openModal(examPlayerModal);
+    if (draft) { openExamResumeDialog(exam, draft); return; }
+    if (loaded) pausedExamIds.delete(String(exam.id));
+    startExamSession(exam);
   }
+
+  function openExamResumeDialog(exam, draft) {
+    pendingResume = { exam, draft };
+    const answered = draft.answers.filter((value) => Number.isInteger(value)).length;
+    const timeText = Number.isInteger(draft.seconds_left) ? `، والوقت المتبقي ${formatSeconds(draft.seconds_left)}` : "";
+    examResumeText.textContent = `${exam.title}: أجبت على ${answered} من ${exam.questions.length}${timeText}.`;
+    openModal(examResumeModal);
+  }
+
+  function closeExamResumeDialog() {
+    pendingResume = null;
+    closeModal(examResumeModal);
+  }
+
+  async function pauseExamPlayer() {
+    const { exam, session } = examPlayerState;
+    if (!exam || !session || session.result || session.expired || session.submitting || session.saving) return;
+    if (!isAuthenticated()) return;
+
+    const body = {
+      answers: exam.questions.map((_, i) => session.answers[i] ?? null),
+      current_index: examPlayerState.currentIndex,
+      seconds_left: session.deadline ? Math.max(0, Math.ceil((session.deadline - Date.now()) / 1000)) : null
+    };
+    session.saving = true;
+    renderExamPlayer();
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/exams/${exam.id}/draft`, {
+        method: "PUT",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(extractErrorMessage(data, "تعذر حفظ إجاباتك"), "error");
+        return;
+      }
+      pausedExamIds.add(String(exam.id));
+      delete examSessionsById[exam.id];
+      if (examPlayerState.session === session) {
+        examPlayerState.session = null;
+        closeModal(examPlayerModal);
+      }
+      renderExams();
+      showToast("تم حفظ إجاباتك. يمكنك استكمال الامتحان لاحقًا.", "success");
+    } catch (_) {
+      showToast("تعذر الاتصال بالسيرفر. إجاباتك موجودة، حاول مرة أخرى.", "error");
+    } finally {
+      session.saving = false;
+      if (examPlayerState.session === session) renderExamPlayer();
+    }
+  }
+
+  examResumeContinueBtn.addEventListener("click", () => {
+    if (!pendingResume) return;
+    const { exam, draft } = pendingResume;
+    closeExamResumeDialog();
+    startExamSession(exam, draft);
+  });
+
+  examResumeRestartBtn.addEventListener("click", async () => {
+    if (!pendingResume) return;
+    const { exam } = pendingResume;
+    examResumeRestartBtn.disabled = true;
+    examResumeContinueBtn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/exams/${exam.id}/draft`, { method: "DELETE", headers: authHeaders() });
+      if (!res.ok) throw new Error("delete failed");
+      pausedExamIds.delete(String(exam.id));
+      if (!pendingResume) { renderExams(); return; }
+      closeExamResumeDialog();
+      startExamSession(exam);
+    } catch (_) {
+      showToast("تعذر الاتصال بالسيرفر، حاول مرة أخرى.", "error");
+    } finally {
+      examResumeRestartBtn.disabled = false;
+      examResumeContinueBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("examResumeCancelBtn").addEventListener("click", closeExamResumeDialog);
+  examResumeModal.addEventListener("click", (e) => { if (e.target === examResumeModal) closeExamResumeDialog(); });
+  examPauseBtn.addEventListener("click", pauseExamPlayer);
+  examRetakeBtn.addEventListener("click", () => {
+    const { exam, session } = examPlayerState;
+    if (!exam || !session?.result) return;
+    delete examSessionsById[exam.id];
+    examPlayerState.session = null;
+    closeModal(examPlayerModal);
+    renderExams();
+    openExamPlayer(exam);
+  });
 
   examPrevBtn.addEventListener("click", () => { examPlayerState.currentIndex -= 1; renderExamPlayer(); });
   examNextBtn.addEventListener("click", () => { examPlayerState.currentIndex += 1; renderExamPlayer(); });
@@ -2178,7 +2335,10 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     if (!Array.isArray(examsData) || examsData.length === 0) {
-      examsList.innerHTML = `<div class="question-card"><p class="muted">لا توجد اختبارات منشورة حالياً.</p></div>`;
+      const emptyText = examsLoadFailed
+        ? "تعذر تحميل الاختبارات من السيرفر. حدّث الصفحة للمحاولة مرة أخرى."
+        : "لا توجد اختبارات منشورة حالياً.";
+      examsList.innerHTML = `<div class="question-card"><p class="muted">${emptyText}</p></div>`;
       return;
     }
     const canDeleteExam = canCreateExam();
@@ -2186,13 +2346,17 @@ document.addEventListener("DOMContentLoaded", () => {
       const card = document.createElement("article");
       card.className = "question-card";
       const questionsCount = Array.isArray(exam.questions) ? exam.questions.length : 0;
-      const savedAttempt = examSessionsById[exam.id]?.result || null;
+      const session = examSessionsById[exam.id];
+      const paused = !session && pausedExamIds.has(String(exam.id));
+      const lastScore = lastExamScores[String(exam.id)];
+      const startLabel = paused ? "استكمال الامتحان" : !session ? "بدء الامتحان" : session.result ? "عرض النتيجة" : "متابعة الامتحان";
 
       card.innerHTML = `
         <div class="question-meta">
           <span>المادة: <strong>${escapeHTML(exam.subject || "")}</strong> • بواسطة: ${escapeHTML(exam.created_by || "مدرس")}</span>
           <div style="display:flex;gap:8px;align-items:center;">
-            ${savedAttempt ? `<span class="teacher-badge">درجتك: ${savedAttempt.score}/${savedAttempt.total}</span>` : ""}
+            ${paused ? `<span class="badge">معلّق</span>` : ""}
+            ${lastScore ? `<span class="teacher-badge">درجتك: ${Number(lastScore.score)}/${Number(lastScore.total)}</span>` : ""}
             ${canDeleteExam ? `<button type="button" class="btn btn-secondary btn-sm delete-exam-btn" data-exam-id="${escapeHTML(exam.id)}">حذف</button>` : ""}
           </div>
         </div>
@@ -2200,10 +2364,15 @@ document.addEventListener("DOMContentLoaded", () => {
         ${exam.description ? `<p class="question-body">${escapeHTML(exam.description)}</p>` : ""}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;">
           <span class="muted" style="font-size:0.9rem;">عدد الأسئلة: ${questionsCount}${exam.duration_minutes ? ` • المدة: ${Number(exam.duration_minutes)} دقيقة` : ""}</span>
-          <button type="button" class="btn btn-primary start-exam-btn">بدء الامتحان</button>
+          <button type="button" class="btn btn-primary start-exam-btn">${startLabel}</button>
         </div>
       `;
-      card.querySelector(".start-exam-btn").addEventListener("click", () => openExamPlayer(exam));
+      card.querySelector(".start-exam-btn").addEventListener("click", async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        await openExamPlayer(exam);
+        button.disabled = false;
+      });
       const deleteBtn = card.querySelector(".delete-exam-btn");
       if (deleteBtn) {
         deleteBtn.addEventListener("click", async () => {
@@ -2323,6 +2492,7 @@ document.addEventListener("DOMContentLoaded", () => {
       closeModal(signupModal);
       const examPlayerModal = document.getElementById("examPlayerModal");
       if (examPlayerModal) closeModal(examPlayerModal);
+      closeExamResumeDialog();
     }
   });
 
@@ -2810,6 +2980,9 @@ document.addEventListener("DOMContentLoaded", () => {
         renderQuestions();
       }
 
+      examsLoadFailed = false;
+      if (Array.isArray(data.paused_exam_ids)) pausedExamIds = new Set(data.paused_exam_ids.map(String));
+      if (data.my_scores) lastExamScores = data.my_scores;
       if (Array.isArray(data.exams)) {
         examsData = data.exams;
         renderExams();
@@ -2823,6 +2996,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (canAccessLogsTab()) applyRolePermissionsUI();
     } catch (_) {
       connectionBadge.textContent = "وضع محلي (غير متصل)";
+      examsLoadFailed = true;
+      renderExams();
       renderAttendanceDaysDivs();
     }
   }
