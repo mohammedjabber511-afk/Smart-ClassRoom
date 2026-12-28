@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, StrictStr
 from sqlalchemy import (
     Boolean,
     Column,
@@ -229,6 +229,8 @@ class GradeRecord(Base):
     user_id = Column(Integer, nullable=True, index=True)
     score = Column(Integer, nullable=False)
     total = Column(Integer, nullable=False)
+    # إجابات الأسئلة المقالية ودرجاتها (awarded = null لحد ما المدرس يصحح)
+    essays_json = Column(Text, nullable=True)
     submitted_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
@@ -722,6 +724,24 @@ def _build_forum_payload(db: Session) -> dict[str, list[dict[str, Any]]]:
     return data
 
 
+MAX_ESSAY_ANSWER = 5000
+
+
+def _is_essay(question: dict[str, Any]) -> bool:
+    return question.get("type") == "essay"
+
+
+def _essays_of(record: "GradeRecord") -> list[dict[str, Any]]:
+    try:
+        return json.loads(record.essays_json) if record.essays_json else []
+    except Exception:
+        return []
+
+
+def _is_pending(record: "GradeRecord") -> bool:
+    return any(e.get("awarded") is None for e in _essays_of(record))
+
+
 def _build_exams_payload(db: Session, include_answers: bool = True) -> list[dict[str, Any]]:
     exams = db.query(Exam).order_by(Exam.id.desc()).all()
     result = []
@@ -731,7 +751,7 @@ def _build_exams_payload(db: Session, include_answers: bool = True) -> list[dict
         except Exception:
             questions = []
         if not include_answers:
-            questions = [{k: v for k, v in q.items() if k != "correct_index"} for q in questions]
+            questions = [{k: v for k, v in q.items() if k not in ("correct_index", "model_answer")} for q in questions]
         result.append(
             {
                 "id": ex.id,
@@ -818,8 +838,11 @@ class ForumReplyCreate(BaseModel):
 
 class ExamQuestionItem(BaseModel):
     question_text: str
-    options: list[str]
+    type: Literal["mcq", "essay"] = "mcq"
+    options: list[str] = Field(default_factory=list)
     correct_index: int = 0
+    points: int = Field(default=1, ge=1, le=100)  # للمقالي بس
+    model_answer: Optional[str] = None
 
 
 class ExamCreateRequest(BaseModel):
@@ -832,11 +855,15 @@ class ExamCreateRequest(BaseModel):
 
 class GradeCreateRequest(BaseModel):
     exam_id: int
-    answers: list[Optional[int]]
+    answers: list[StrictInt | StrictStr | None]
+
+
+class EssayGradeRequest(BaseModel):
+    marks: list[int]
 
 
 class ExamDraftRequest(BaseModel):
-    answers: list[Optional[int]]
+    answers: list[StrictInt | StrictStr | None]
     current_index: int = 0
     seconds_left: Optional[int] = None
 
@@ -1051,11 +1078,11 @@ def get_state(
         paused_exam_ids = []
 
     # آخر درجة للطالب في كل امتحان، عشان تفضل ظاهرة بعد ما يقفل الموقع ويرجع
-    my_scores: dict[str, dict[str, int]] = {}
+    my_scores: dict[str, dict[str, Any]] = {}
     try:
         rows = db.query(GradeRecord).filter(GradeRecord.user_id == current_user.id).order_by(GradeRecord.id.asc())
         for g in rows.all():
-            my_scores[str(g.exam_id)] = {"score": g.score, "total": g.total}
+            my_scores[str(g.exam_id)] = {"score": g.score, "total": g.total, "pending": _is_pending(g)}
     except Exception as exc:
         db.rollback()
         print(f"[STATE] scores error: {type(exc).__name__}: {exc}")
@@ -1372,9 +1399,10 @@ def create_exam(
     if not payload.title.strip() or not payload.questions:
         raise HTTPException(status_code=400, detail="اكتب عنوان الامتحان وسؤالاً واحداً على الأقل")
     for number, q in enumerate(payload.questions, start=1):
-        if (not q.question_text.strip() or len(q.options) < 2
+        if not q.question_text.strip() or (q.type == "mcq" and (
+                len(q.options) < 2
                 or not all(o.strip() for o in q.options)
-                or not 0 <= q.correct_index < len(q.options)):
+                or not 0 <= q.correct_index < len(q.options))):
             raise HTTPException(status_code=400, detail=f"بيانات السؤال رقم {number} غير مكتملة")
     exam = Exam(
         duration_minutes=payload.duration_minutes,
@@ -1435,10 +1463,14 @@ def save_exam_draft(
     if not exam:
         raise HTTPException(status_code=404, detail="الامتحان غير موجود")
     questions = json.loads(exam.questions_json)
-    if len(payload.answers) != len(questions) or any(
-        answer is not None and not 0 <= answer < len(q.get("options", []))
-        for answer, q in zip(payload.answers, questions)
-    ):
+    def fits(answer, q) -> bool:
+        if answer is None:
+            return True
+        if _is_essay(q):
+            return isinstance(answer, str) and len(answer) <= MAX_ESSAY_ANSWER
+        return isinstance(answer, int) and 0 <= answer < len(q.get("options", []))
+
+    if len(payload.answers) != len(questions) or not all(map(fits, payload.answers, questions)):
         raise HTTPException(status_code=400, detail="الإجابات غير متوافقة مع الامتحان")
 
     seconds_left = None
@@ -1480,8 +1512,28 @@ def create_grade(
     if not exam:
         raise HTTPException(status_code=404, detail="الامتحان غير موجود")
     # التصحيح هنا، عشان محدش يقدر يبعت درجة أو اسم من عنده
-    correct = [int(q.get("correct_index", 0)) for q in json.loads(exam.questions_json)]
-    score = sum(1 for i, c in enumerate(correct) if i < len(payload.answers) and payload.answers[i] == c)
+    questions = json.loads(exam.questions_json)
+    correct = [-1 if _is_essay(q) else int(q.get("correct_index", 0)) for q in questions]
+    answers = list(payload.answers) + [None] * (len(questions) - len(payload.answers))
+    score = 0
+    total = 0
+    essays = []
+    for index, (q, answer) in enumerate(zip(questions, answers)):
+        if not _is_essay(q):
+            total += 1
+            score += int(answer == correct[index])
+            continue
+        written = answer.strip()[:MAX_ESSAY_ANSWER] if isinstance(answer, str) else ""
+        points = int(q.get("points", 1))
+        total += points
+        essays.append({
+            "question": q["question_text"],
+            "model_answer": q.get("model_answer") or "",
+            "answer": written,
+            "points": points,
+            # السؤال المتساب فاضي مش محتاج تصحيح
+            "awarded": None if written else 0,
+        })
     db.add(
         GradeRecord(
             exam_id=exam.id,
@@ -1490,7 +1542,8 @@ def create_grade(
             student_name=current_user.full_name,
             user_id=current_user.id,
             score=score,
-            total=len(correct),
+            total=total,
+            essays_json=json.dumps(essays, ensure_ascii=False) if essays else None,
         )
     )
     # المحاولة اتسلمت، فمفيش حاجة متعلقة تتكمل
@@ -1498,7 +1551,44 @@ def create_grade(
         ExamDraft.user_id == current_user.id, ExamDraft.exam_id == exam.id
     ).delete(synchronize_session=False)
     db.commit()
-    return {"ok": True, "score": score, "total": len(correct), "correct_indexes": correct}
+    return {
+        "ok": True,
+        "score": score,
+        "total": total,
+        "pending": any(e["awarded"] is None for e in essays),
+        "correct_indexes": correct,
+    }
+
+
+@app.put("/api/grades/{grade_id}/essays")
+def grade_essays(
+    grade_id: int,
+    payload: EssayGradeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "teacher")),
+):
+    if _user_role(current_user) == "teacher" and not _get_teacher_visible_subtabs(db)["exams_store"]:
+        raise HTTPException(status_code=403, detail="مخزن الدرجات غير متاح للمدرسين حالياً")
+    record = db.query(GradeRecord).filter(GradeRecord.id == grade_id).with_for_update().first()
+    if not record:
+        raise HTTPException(status_code=404, detail="النتيجة غير موجودة")
+    essays = _essays_of(record)
+    if not essays or len(payload.marks) != len(essays) or any(
+        not 0 <= mark <= essay["points"] for mark, essay in zip(payload.marks, essays)
+    ):
+        raise HTTPException(status_code=400, detail="الدرجات غير صحيحة")
+    # score فيه درجة الاختياري + أي درجات مقالي اتحطت قبل كده
+    score = record.score - sum(e["awarded"] or 0 for e in essays)
+    for essay, mark in zip(essays, payload.marks):
+        essay["awarded"] = mark
+        score += mark
+    record.score = score
+    record.essays_json = json.dumps(essays, ensure_ascii=False)
+    db.commit()
+    _append_activity_log(
+        current_user.full_name, "تصحيح مقالي", f"{record.student_name} - {record.exam_title}", db
+    )
+    return {"ok": True, "score": record.score, "total": record.total}
 
 
 # Logs Routes
@@ -1528,6 +1618,8 @@ def get_logs(
                 "student_name": g.student_name,
                 "score": g.score,
                 "total": g.total,
+                "essays": _essays_of(g),
+                "pending": _is_pending(g),
                 "submitted_at": g.submitted_at.isoformat() if g.submitted_at else None,
             }
             for g in grades
