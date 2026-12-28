@@ -42,8 +42,17 @@ elif DATABASE_URL.startswith("postgresql://") and "+psycopg2" not in DATABASE_UR
 AUTH_SECRET = os.getenv("AUTH_SECRET", "").strip()
 if not AUTH_SECRET or AUTH_SECRET == "change-me-in-production":
     # القيمة الافتراضية القديمة معروفة لأي حد شاف الكود وممكن يزوّر بيها تسجيل دخول
-    AUTH_SECRET = hashlib.sha256(f"auth:{DATABASE_URL}".encode("utf-8")).hexdigest()
-    print("[AUTH] AUTH_SECRET is not set, using a key derived from DATABASE_URL. Set it in Railway Variables.")
+    if DATABASE_URL.startswith("sqlite"):
+        # رابط SQLite مكتوب في الكود، فمينفعش نشتق منه مفتاح
+        AUTH_SECRET = secrets.token_hex(32)
+    else:
+        AUTH_SECRET = hashlib.sha256(f"auth:{DATABASE_URL}".encode("utf-8")).hexdigest()
+    print("[AUTH] AUTH_SECRET is not set. Set it in Railway Variables.")
+if DATABASE_URL.startswith("sqlite"):
+    print(
+        "[STARTUP] WARNING: using a local SQLite file. On Railway it is erased on every restart or redeploy, "
+        "so exams, accounts and attendance will be lost. Set DATABASE_URL to the Postgres service."
+    )
 AUTH_DEBUG = os.getenv("AUTH_DEBUG", "1").strip().lower() in {"1", "true", "yes", "on"}
 PBKDF2_ITERATIONS = 100_000
 PERIOD_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8}
@@ -217,9 +226,25 @@ class GradeRecord(Base):
     exam_title = Column(String(250), nullable=False)
     subject = Column(String(100), nullable=False)
     student_name = Column(String(150), nullable=False)
+    user_id = Column(Integer, nullable=True, index=True)
     score = Column(Integer, nullable=False)
     total = Column(Integer, nullable=False)
     submitted_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class ExamDraft(Base):
+    # محاولة امتحان الطالب أجّلها عشان يكملها بعدين
+    __tablename__ = "exam_drafts"
+    user_id = Column(Integer, primary_key=True, autoincrement=False)
+    exam_id = Column(Integer, primary_key=True, autoincrement=False)
+    answers_json = Column(Text, nullable=False)
+    current_index = Column(Integer, nullable=False, default=0)
+    seconds_left = Column(Integer, nullable=True)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
 
 
 class AppSetting(Base):
@@ -605,9 +630,12 @@ def _build_daily_attendance_payload(db: Session, target_date: date, period_numbe
     }
 
 
-def _build_attendance_days_history(db: Session) -> list[dict[str, Any]]:
+def _build_attendance_days_history(db: Session, only_date: Optional[date] = None) -> list[dict[str, Any]]:
     students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
-    all_rows = db.query(DailyAttendance).order_by(DailyAttendance.attendance_date.desc()).all()
+    query = db.query(DailyAttendance)
+    if only_date:
+        query = query.filter(DailyAttendance.attendance_date == only_date)
+    all_rows = query.order_by(DailyAttendance.attendance_date.desc()).all()
 
     by_date: dict[date, list[DailyAttendance]] = {}
     for r in all_rows:
@@ -807,6 +835,12 @@ class GradeCreateRequest(BaseModel):
     answers: list[Optional[int]]
 
 
+class ExamDraftRequest(BaseModel):
+    answers: list[Optional[int]]
+    current_index: int = 0
+    seconds_left: Optional[int] = None
+
+
 class LogsSubtabsUpdateRequest(BaseModel):
     teacher_visible: dict[str, bool]
 
@@ -850,7 +884,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok"}
+    # database لازم تكون postgresql على Railway، لو sqlite البيانات بتتمسح مع كل إعادة تشغيل
+    return {"status": "ok", "database": engine.dialect.name}
 
 
 # Auth Routes
@@ -941,6 +976,12 @@ def logout(current_user: User = Depends(get_current_user)):
 
 
 # State & Room Routes
+def _can_see_attendance(db: Session, user: User) -> bool:
+    # أسماء الغياب للإدارة، وللمدرس لو تبويب الغياب ظاهر له
+    role = _user_role(user)
+    return role in ("owner", "admin") or (role == "teacher" and _get_teacher_visible_subtabs(db)["attendance"])
+
+
 @app.get("/api/state")
 def get_state(
     target_date: Optional[date] = Query(default=None),
@@ -950,10 +991,7 @@ def get_state(
 ):
     d_clean = target_date or date.today()
     role = _user_role(current_user)
-    # أسماء الغياب للإدارة، وللمدرس لو تبويب الغياب ظاهر له
-    can_see_attendance = role in ("owner", "admin") or (
-        role == "teacher" and _get_teacher_visible_subtabs(db)["attendance"]
-    )
+    can_see_attendance = _can_see_attendance(db, current_user)
     room = None
     try:
         room = recalculate_room_attendance(db, d_clean)
@@ -1002,6 +1040,26 @@ def get_state(
         print(f"[STATE] exams error: {type(exc).__name__}: {exc}")
         exams_payload = []
 
+    try:
+        paused_exam_ids = [
+            row.exam_id
+            for row in db.query(ExamDraft.exam_id).filter(ExamDraft.user_id == current_user.id).all()
+        ]
+    except Exception as exc:
+        db.rollback()
+        print(f"[STATE] exam drafts error: {type(exc).__name__}: {exc}")
+        paused_exam_ids = []
+
+    # آخر درجة للطالب في كل امتحان، عشان تفضل ظاهرة بعد ما يقفل الموقع ويرجع
+    my_scores: dict[str, dict[str, int]] = {}
+    try:
+        rows = db.query(GradeRecord).filter(GradeRecord.user_id == current_user.id).order_by(GradeRecord.id.asc())
+        for g in rows.all():
+            my_scores[str(g.exam_id)] = {"score": g.score, "total": g.total}
+    except Exception as exc:
+        db.rollback()
+        print(f"[STATE] scores error: {type(exc).__name__}: {exc}")
+
     return {
         "user": serialize_user(current_user),
         "room": {
@@ -1021,6 +1079,8 @@ def get_state(
         ],
         "forum": forum_payload,
         "exams": exams_payload,
+        "paused_exam_ids": paused_exam_ids,
+        "my_scores": my_scores,
     }
 
 
@@ -1129,6 +1189,25 @@ def save_daily_attendance(
 
 
 # Students & Owner Routes
+@app.get("/api/attendance/day")
+def get_attendance_day(
+    day: date = Query(..., alias="date"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # للعرض بس: من غير أي تعديل على قاعدة البيانات
+    if not _can_see_attendance(db, current_user):
+        raise HTTPException(status_code=403, detail="ليس لديك صلاحية لعرض الغياب")
+    history = _build_attendance_days_history(db, only_date=day)
+    if not history:
+        raise HTTPException(status_code=404, detail="لم يتم حفظ غياب هذا اليوم بعد")
+    students = db.query(StudentRecord).order_by(StudentRecord.seat_number.asc()).all()
+    return {
+        **history[0],
+        "students": [{"seat_number": s.seat_number, "full_name": s.full_name} for s in students],
+    }
+
+
 @app.get("/api/students")
 def list_students(
     db: Session = Depends(get_db),
@@ -1320,9 +1399,75 @@ def delete_exam(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if not exam:
         raise HTTPException(status_code=404, detail="الامتحان غير موجود")
+    db.query(ExamDraft).filter(ExamDraft.exam_id == exam_id).delete(synchronize_session=False)
     db.delete(exam)
     db.commit()
     return {"ok": True, "exams": _build_exams_payload(db)}
+
+
+@app.get("/api/exams/{exam_id}/draft")
+def get_exam_draft(
+    exam_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    draft = db.get(ExamDraft, (current_user.id, exam_id))
+    if not draft:
+        return {"ok": True, "draft": None}
+    return {
+        "ok": True,
+        "draft": {
+            "answers": json.loads(draft.answers_json),
+            "current_index": draft.current_index,
+            "seconds_left": draft.seconds_left,
+        },
+    }
+
+
+@app.put("/api/exams/{exam_id}/draft")
+def save_exam_draft(
+    exam_id: int,
+    payload: ExamDraftRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    exam = db.query(Exam).filter(Exam.id == exam_id).first()
+    if not exam:
+        raise HTTPException(status_code=404, detail="الامتحان غير موجود")
+    questions = json.loads(exam.questions_json)
+    if len(payload.answers) != len(questions) or any(
+        answer is not None and not 0 <= answer < len(q.get("options", []))
+        for answer, q in zip(payload.answers, questions)
+    ):
+        raise HTTPException(status_code=400, detail="الإجابات غير متوافقة مع الامتحان")
+
+    seconds_left = None
+    if exam.duration_minutes:
+        full = exam.duration_minutes * 60
+        seconds_left = full if payload.seconds_left is None else max(0, min(payload.seconds_left, full))
+
+    draft = db.get(ExamDraft, (current_user.id, exam.id))
+    if not draft:
+        draft = ExamDraft(user_id=current_user.id, exam_id=exam.id)
+        db.add(draft)
+    draft.answers_json = json.dumps(payload.answers)
+    draft.current_index = max(0, min(payload.current_index, len(questions) - 1))
+    draft.seconds_left = seconds_left
+    db.commit()
+    return {"ok": True}
+
+
+@app.delete("/api/exams/{exam_id}/draft")
+def discard_exam_draft(
+    exam_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    db.query(ExamDraft).filter(
+        ExamDraft.user_id == current_user.id, ExamDraft.exam_id == exam_id
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"ok": True}
 
 
 @app.post("/api/grades")
@@ -1343,10 +1488,15 @@ def create_grade(
             exam_title=exam.title,
             subject=exam.subject,
             student_name=current_user.full_name,
+            user_id=current_user.id,
             score=score,
             total=len(correct),
         )
     )
+    # المحاولة اتسلمت، فمفيش حاجة متعلقة تتكمل
+    db.query(ExamDraft).filter(
+        ExamDraft.user_id == current_user.id, ExamDraft.exam_id == exam.id
+    ).delete(synchronize_session=False)
     db.commit()
     return {"ok": True, "score": score, "total": len(correct), "correct_indexes": correct}
 
