@@ -943,36 +943,106 @@ document.addEventListener("DOMContentLoaded", () => {
     `;
   }
 
-  function exportTodayAttendanceToCSV() {
+  // ملف xlsx هو zip فيه ملفات XML؛ بنكتبه بإيدينا (من غير ضغط) عشان منحتاجش مكتبة خارجية
+  function buildZip(files) {
+    const encoder = new TextEncoder();
+    const crcTable = Array.from({ length: 256 }, (_, n) => {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      return c >>> 0;
+    });
+    const crc32 = (bytes) => (bytes.reduce((c, byte) => crcTable[(c ^ byte) & 255] ^ (c >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
+    const record = (size, fields) => {
+      const view = new DataView(new ArrayBuffer(size));
+      fields.forEach(([offset, value, width]) => (width === 4 ? view.setUint32(offset, value, true) : view.setUint16(offset, value, true)));
+      return new Uint8Array(view.buffer);
+    };
+    const parts = [];
+    const directory = [];
+    let offset = 0;
+    Object.entries(files).forEach(([path, text]) => {
+      const name = encoder.encode(path);
+      const data = encoder.encode(text);
+      const crc = crc32(data);
+      const local = record(30, [[0, 0x04034b50, 4], [4, 20, 2], [12, 33, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, name.length, 2]]);
+      parts.push(local, name, data);
+      directory.push(record(46, [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [14, 33, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, name.length, 2], [42, offset, 4]]), name);
+      offset += local.length + name.length + data.length;
+    });
+    const count = Object.keys(files).length;
+    const size = directory.reduce((sum, part) => sum + part.length, 0);
+    const end = record(22, [[0, 0x06054b50, 4], [8, count, 2], [10, count, 2], [12, size, 4], [16, offset, 4]]);
+    return new Blob([...parts, ...directory, end], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+
+  function buildAttendanceWorkbook(title, rows, summaryRows) {
+    const xml = (value) => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const columns = "ABCDEFGHIJ";
+    // أرقام التنسيق: 1 عنوان، 2 رأس الجدول، 3 خلية، 4 اسم، 5 حاضر، 6 غائب، 7 هروب، 8 إجمالي
+    const markStyle = { "ح": 5, "غ": 6, "ه": 7 };
+    const cell = (value, column, row, style) => (typeof value === "number"
+      ? `<c r="${columns[column]}${row}" s="${style}"><v>${value}</v></c>`
+      : `<c r="${columns[column]}${row}" s="${style}" t="inlineStr"><is><t>${xml(value)}</t></is></c>`);
+    const [header, ...body] = rows;
+    const all = [
+      [title, ...Array(header.length - 1).fill("")].map((v) => [v, 1]),
+      header.map((v) => [v, 2]),
+      ...body.map((r) => r.map((v, i) => [v, i === 0 ? 3 : i === 1 ? 4 : markStyle[v] || 3])),
+      ...summaryRows.map((r) => r.map((v) => [v, 8]))
+    ];
+    const sheetRows = all.map((r, i) => `<row r="${i + 1}" ht="${i === 0 ? 28 : 20}" customHeight="1">${r.map(([v, s], c) => cell(v, c, i + 1, s)).join("")}</row>`).join("");
+    const summaryStart = rows.length + 2;
+    const merges = [`A1:${columns[header.length - 1]}1`, ...summaryRows.map((_, i) => `A${summaryStart + i}:B${summaryStart + i}`)];
+
+    const font = (extra = "", color = "FF000000") => `<font>${extra}<sz val="12"/><color rgb="${color}"/><name val="Arial"/></font>`;
+    const fill = (color) => `<fill><patternFill patternType="solid"><fgColor rgb="${color}"/></patternFill></fill>`;
+    const xf = (fontId, fillId, align = "center") => `<xf numFmtId="0" fontId="${fontId}" fillId="${fillId}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${align}" vertical="center" readingOrder="2"/></xf>`;
+    const side = (name) => `<${name} style="thin"><color rgb="FFBFC5CF"/></${name}>`;
+    const main = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+    const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const type = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+
+    return buildZip({
+      "[Content_Types].xml": `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${type}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${type}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${type}.styles+xml"/></Types>`,
+      "_rels/.rels": `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+      "xl/workbook.xml": `${head}<workbook ${main} xmlns:r="${rel}"><sheets><sheet name="الغياب" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'الغياب'!$1:$2</definedName></definedNames></workbook>`,
+      "xl/_rels/workbook.xml.rels": `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
+      "xl/styles.xml": `${head}<styleSheet ${main}><fonts count="6">${font()}${font("<b/>")}${font("<b/>", "FFFFFFFF")}${font("<b/>", "FF15803D")}${font("<b/>", "FFB91C1C")}${font("<b/>", "FFB45309")}</fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill("FF1D4ED8")}${fill("FFDCFCE7")}${fill("FFFEE2E2")}${fill("FFFFEDD5")}${fill("FFEEF2F7")}</fills><borders count="2"><border/><border>${side("left")}${side("right")}${side("top")}${side("bottom")}</border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="9"><xf/>${xf(1, 0)}${xf(2, 2)}${xf(0, 0)}${xf(0, 0, "right")}${xf(3, 3)}${xf(4, 4)}${xf(5, 5)}${xf(1, 6)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+      "xl/worksheets/sheet1.xml": `${head}<worksheet ${main}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" rightToLeft="1"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="6" customWidth="1"/><col min="2" max="2" width="42" customWidth="1"/><col min="3" max="${header.length}" width="11" customWidth="1"/></cols><sheetData>${sheetRows}</sheetData><mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells><pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="portrait" fitToHeight="0"/></worksheet>`
+    });
+  }
+
+  function exportTodayAttendanceToExcel() {
     if (!isAuthenticated()) {
       promptLoginRequired();
       return;
     }
 
-    const headers = ["م", "اسم الطالب", ...PERIODS.map((p) => p.shortLabel)];
-    const rows = [headers];
-
+    const rows = [["م", "اسم الطالب", ...PERIODS.map((p) => p.shortLabel)]];
     studentsData.forEach((st) => {
       const statuses = getStudentPeriodStatuses(st.id, periodsAttendanceGrid);
       const cells = PERIODS.map((p) => (statuses[p.num] === "escaped" ? "ه" : statuses[p.num] === "absent" ? "غ" : "ح"));
-      rows.push([String(st.id), st.name, ...cells]);
+      rows.push([Number(st.id), st.name, ...cells]);
     });
+    const summaryRows = [["حاضر", "ح"], ["غائب", "غ"], ["هروب", "ه"]].map(([label, mark]) =>
+      [label, "", ...PERIODS.map((_, i) => rows.slice(1).filter((r) => r[i + 2] === mark).length)]);
 
-    const csvContent = "\uFEFF" + rows.map((row) => row.map((val) => `"${String(val).replaceAll('"', '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
+    const title = `كشف غياب يوم ${getArabicWeekdayName(currentAttendanceDate)} ${currentAttendanceDate}`;
+    const url = URL.createObjectURL(buildAttendanceWorkbook(title, rows, summaryRows));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `attendance_${currentAttendanceDate}.csv`;
+    link.download = `attendance_${currentAttendanceDate}.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
-    showToast("تم تصدير ملف الغياب CSV بنجاح", "success");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("تم تنزيل ملف الغياب Excel بنجاح", "success");
   }
 
   if (exportAttendanceCsvBtn) {
-    exportAttendanceCsvBtn.addEventListener("click", exportTodayAttendanceToCSV);
+    exportAttendanceCsvBtn.addEventListener("click", exportTodayAttendanceToExcel);
   }
 
   function saveAuthSession(token, user) {
