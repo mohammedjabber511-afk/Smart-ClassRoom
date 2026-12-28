@@ -1065,3 +1065,24 @@ th {
     text-align: center;
   }
 }
+
+/* أسامي المواد في صفحة تقدم المنهج */
+.curriculum-subject {
+  font-family: "Cairo", "Segoe UI", Tahoma, sans-serif;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+
+/* الأسئلة المقالية */
+.essay-answer {
+  width: 100%;
+  min-height: 160px;
+  resize: vertical;
+}
+
+.essay-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
