@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://smart-classroom-production-84acd261.up.railway.app; object-src 'none'; base-uri 'self';"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://smart-classroom-production-84acd261.up.railway.app; object-src 'none'; base-uri 'self';"
   />
   <title>الفصل الذكي — Smart Classroom</title>
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@800&display=swap" />
+  <link rel="stylesheet" href="style.css?v=23" />
   <link rel="icon" href="1796856243640.png" />
 </head>
 <body>
@@ -419,8 +420,11 @@
 
           <div class="sub-section" style="margin-top: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
-              <h3 style="margin: 0;">أسئلة الاختيار من متعدد</h3>
-              <button id="addExamQuestionBtn" class="btn btn-secondary btn-sm" type="button">+ إضافة سؤال</button>
+              <h3 style="margin: 0;">أسئلة الامتحان</h3>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button id="addExamQuestionBtn" class="btn btn-secondary btn-sm" type="button">+ سؤال اختياري</button>
+                <button id="addEssayQuestionBtn" class="btn btn-secondary btn-sm" type="button">+ سؤال مقالي</button>
+              </div>
             </div>
             <div id="examDraftQuestionsContainer"></div>
           </div>
@@ -693,6 +697,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=21"></script>
+  <script src="script.js?v=22"></script>
 </body>
 </html>
