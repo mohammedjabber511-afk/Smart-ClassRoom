@@ -500,7 +500,7 @@
             <div class="section-header">
               <div>
                 <h3>سجل الأيام والغياب</h3>
-                <p class="muted">كل صندوق يعرض اليوم والتاريخ وعدد الغائبين — اضغط عليه لإظهار أو إخفاء قائمة الغياب.</p>
+                <p class="muted">كل صندوق يعرض اليوم والتاريخ وعدد الغائبين — اضغط عليه لفتح غياب اليوم في تبويب جديد (للقراءة فقط).</p>
               </div>
             </div>
             <div id="attendanceDaysCardsGrid" class="attendance-days-grid"></div>
@@ -607,7 +607,9 @@
           <div class="exam-player-footer">
             <button id="examPrevBtn" class="btn btn-secondary" type="button">السابق</button>
             <button id="examNextBtn" class="btn btn-secondary" type="button">التالي</button>
+            <button id="examPauseBtn" class="btn btn-secondary" type="button">استكمال لاحقًا</button>
             <button id="examSubmitBtn" class="btn btn-primary" type="button">تسليم الاختبار</button>
+            <button id="examRetakeBtn" class="btn btn-primary hidden" type="button">محاولة جديدة</button>
           </div>
         </div>
 
@@ -620,6 +622,21 @@
           </div>
           <div id="examNavigatorGrid" class="exam-navigator-grid"></div>
         </aside>
+      </div>
+    </div>
+  </div>
+
+  <div id="examResumeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="examResumeTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="examResumeTitle">لديك محاولة لم تكتمل</h3>
+        <button id="examResumeCancelBtn" class="btn btn-secondary btn-sm" type="button">إلغاء</button>
+      </div>
+      <p id="examResumeText" class="muted"></p>
+      <p>هل تريد المتابعة على إجاباتك أم البدء من الأول؟</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+        <button id="examResumeContinueBtn" class="btn btn-primary" type="button">المتابعة على إجاباتي</button>
+        <button id="examResumeRestartBtn" class="btn btn-secondary" type="button">البدء من الأول</button>
       </div>
     </div>
   </div>
@@ -676,6 +693,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=19"></script>
+  <script src="script.js?v=20"></script>
 </body>
 </html>
