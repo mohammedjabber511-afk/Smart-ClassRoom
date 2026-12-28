@@ -1,15 +1,18 @@
 from datetime import date, datetime, timezone
+import base64
+import binascii
 import hashlib
 import hmac
 import json
 import os
 import secrets
 import unicodedata
+from urllib.parse import quote as url_quote
 from typing import Any, Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StrictInt, StrictStr
 from sqlalchemy import (
@@ -19,6 +22,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -232,6 +236,21 @@ class GradeRecord(Base):
     # إجابات الأسئلة المقالية ودرجاتها (awarded = null لحد ما المدرس يصحح)
     essays_json = Column(Text, nullable=True)
     submitted_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class Summary(Base):
+    # ملخصات الطلاب: الملف نفسه جوه قاعدة البيانات عشان ميتمسحش مع كل Deploy
+    __tablename__ = "summaries"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    author = Column(String(150), nullable=False)
+    subject = Column(String(100), nullable=False)
+    title = Column(String(200), nullable=False)
+    filename = Column(String(200), nullable=False)
+    content_type = Column(String(50), nullable=False)
+    size = Column(Integer, nullable=False)
+    data = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
 class ExamDraft(Base):
@@ -866,6 +885,13 @@ class ExamDraftRequest(BaseModel):
     answers: list[StrictInt | StrictStr | None]
     current_index: int = 0
     seconds_left: Optional[int] = None
+
+
+class SummaryCreateRequest(BaseModel):
+    subject: str
+    title: str
+    filename: str
+    data: str = Field(max_length=7_100_000)
 
 
 class LogsSubtabsUpdateRequest(BaseModel):
@@ -1589,6 +1615,145 @@ def grade_essays(
         current_user.full_name, "تصحيح مقالي", f"{record.student_name} - {record.exam_title}", db
     )
     return {"ok": True, "score": record.score, "total": record.total}
+
+
+# Summaries Routes
+MAX_SUMMARY_BYTES = 5 * 1024 * 1024
+MAX_SUMMARIES_PER_USER = 40
+SUMMARY_LINK_SECONDS = 600
+
+
+def _detect_summary_type(data: bytes) -> Optional[str]:
+    # بنحدد النوع من محتوى الملف نفسه، مش من اسمه
+    if data.startswith(b"%PDF-"):
+        return "application/pdf"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _summaries_payload(db: Session, current_user: User) -> list[dict[str, Any]]:
+    is_staff = _user_role(current_user) in STAFF_ROLES
+    rows = db.query(
+        Summary.id, Summary.user_id, Summary.author, Summary.subject, Summary.title,
+        Summary.filename, Summary.content_type, Summary.size, Summary.created_at,
+    ).order_by(Summary.id.desc()).all()
+    return [
+        {
+            "id": r.id,
+            "author": r.author,
+            "subject": r.subject,
+            "title": r.title,
+            "filename": r.filename,
+            "content_type": r.content_type,
+            "size": r.size,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "can_delete": is_staff or r.user_id == current_user.id,
+        }
+        for r in rows
+    ]
+
+
+def _summary_signature(summary_id: int, expires: int) -> str:
+    message = f"summary:{summary_id}:{expires}".encode("utf-8")
+    return hmac.new(AUTH_SECRET.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+@app.get("/api/summaries")
+def list_summaries(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return {"ok": True, "summaries": _summaries_payload(db, current_user)}
+
+
+@app.post("/api/summaries")
+def create_summary(
+    payload: SummaryCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    title = payload.title.strip()
+    subject = payload.subject.strip()
+    if not title or not subject:
+        raise HTTPException(status_code=400, detail="اكتب عنوان الملخص واختر المادة")
+    try:
+        data = base64.b64decode(payload.data.split(",", 1)[-1], validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="الملف تالف")
+    if len(data) > MAX_SUMMARY_BYTES:
+        raise HTTPException(status_code=400, detail="حجم الملف أكبر من 5 ميجابايت")
+    content_type = _detect_summary_type(data)
+    if not content_type:
+        raise HTTPException(status_code=400, detail="مسموح بالصور وملفات PDF فقط")
+    if db.query(Summary.id).filter(Summary.user_id == current_user.id).count() >= MAX_SUMMARIES_PER_USER:
+        raise HTTPException(status_code=400, detail=f"وصلت للحد الأقصى ({MAX_SUMMARIES_PER_USER} ملف). احذف ملف قديم الأول")
+    db.add(Summary(
+        user_id=current_user.id,
+        author=current_user.full_name,
+        subject=subject[:100],
+        title=title[:200],
+        filename=payload.filename.strip()[-200:] or "summary",
+        content_type=content_type,
+        size=len(data),
+        data=data,
+    ))
+    db.commit()
+    _append_activity_log(current_user.full_name, "رفع ملخص", f"{subject} - {title}", db)
+    return {"ok": True, "summaries": _summaries_payload(db, current_user)}
+
+
+@app.post("/api/summaries/{summary_id}/link")
+def summary_link(
+    summary_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not db.query(Summary.id).filter(Summary.id == summary_id).first():
+        raise HTTPException(status_code=404, detail="الملف غير موجود")
+    # رابط مؤقت عشان الملف يفتح في تاب جديدة من غير ما التوكن يظهر في العنوان
+    expires = int(datetime.now(timezone.utc).timestamp()) + SUMMARY_LINK_SECONDS
+    signature = _summary_signature(summary_id, expires)
+    return {"ok": True, "path": f"/api/summaries/{summary_id}/file?expires={expires}&signature={signature}"}
+
+
+@app.get("/api/summaries/{summary_id}/file")
+def summary_file(summary_id: int, expires: int, signature: str, db: Session = Depends(get_db)):
+    if (expires < int(datetime.now(timezone.utc).timestamp())
+            or not hmac.compare_digest(signature.encode("utf-8"), _summary_signature(summary_id, expires).encode("utf-8"))):
+        raise HTTPException(status_code=403, detail="الرابط انتهى. افتح الملف من الموقع مرة أخرى")
+    row = db.get(Summary, summary_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="الملف غير موجود")
+    return Response(
+        content=bytes(row.data),
+        media_type=row.content_type,
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{url_quote(row.filename, safe='')}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=600",
+        },
+    )
+
+
+@app.delete("/api/summaries/{summary_id}")
+def delete_summary(
+    summary_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = db.query(Summary.user_id, Summary.title).filter(Summary.id == summary_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="الملف غير موجود")
+    if row.user_id != current_user.id and _user_role(current_user) not in STAFF_ROLES:
+        raise HTTPException(status_code=403, detail="تقدر تحذف ملخصاتك أنت بس")
+    db.query(Summary).filter(Summary.id == summary_id).delete(synchronize_session=False)
+    db.commit()
+    _append_activity_log(current_user.full_name, "حذف ملخص", row.title, db)
+    return {"ok": True, "summaries": _summaries_payload(db, current_user)}
 
 
 # Logs Routes
