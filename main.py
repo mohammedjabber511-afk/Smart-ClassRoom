@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import secrets
+import time
 import unicodedata
 from urllib.parse import quote as url_quote
 from typing import Any, Literal, Optional
@@ -150,6 +151,7 @@ class User(Base):
     email = Column(String(200), unique=True, index=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(32), default="student", nullable=False)
+    token_version = Column(Integer, nullable=True)  # بيزيد مع الخروج عشان التوكنات القديمة تبطل
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
@@ -424,9 +426,9 @@ def _sync_users_sequence(db: Session) -> None:
         print(f"[AUTH] sequence sync skipped: {exc}")
 
 
-def create_access_token(user_id: int, role: str) -> str:
+def create_access_token(user_id: int, role: str, version: int = 0) -> str:
     exp = int(datetime.now(timezone.utc).timestamp()) + 60 * 60 * 24 * 7
-    payload = json.dumps({"sub": user_id, "role": role, "exp": exp}, separators=(",", ":")).encode("utf-8")
+    payload = json.dumps({"sub": user_id, "role": role, "exp": exp, "ver": version}, separators=(",", ":")).encode("utf-8")
     sig = hmac.new(AUTH_SECRET.encode("utf-8"), payload, hashlib.sha256).hexdigest()
     return f"{payload.hex()}.{sig}"
 
@@ -458,6 +460,8 @@ def get_current_user(
     user = db.query(User).filter(User.id == int(claims["sub"])).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="المستخدم غير موجود")
+    if int(claims.get("ver", 0)) != (user.token_version or 0):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="الجلسة انتهت، سجّل الدخول تاني")
     return user
 
 
@@ -935,6 +939,50 @@ def _cors_headers_for_request(request: Request) -> dict[str, str]:
     return {}
 
 
+# ===================== الحماية =====================
+MIN_PASSWORD_LENGTH = 8
+LOGIN_WINDOW_SECONDS = 15 * 60
+# (أقصى محاولات غلط في ربع ساعة): لنفس الإيميل من نفس الجهاز، للإيميل من أي جهاز، وللجهاز على أي إيميل
+MAX_FAILS_PAIR, MAX_FAILS_EMAIL, MAX_FAILS_IP = 5, 20, 60
+_login_fails: dict[str, list[float]] = {}
+
+
+def _client_ip(request: Request) -> str:
+    # Railway بيحط عنوان الجهاز الحقيقي في X-Real-IP
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+
+
+def _login_limits(request: Request, email: str) -> list[tuple[str, int]]:
+    ip = _client_ip(request)
+    return [(f"pair:{ip}:{email}", MAX_FAILS_PAIR), (f"email:{email}", MAX_FAILS_EMAIL), (f"ip:{ip}", MAX_FAILS_IP)]
+
+
+def _recent_fails(key: str) -> list[float]:
+    limit = time.time() - LOGIN_WINDOW_SECONDS
+    recent = [t for t in _login_fails.get(key, []) if t > limit]
+    if recent:
+        _login_fails[key] = recent
+    else:
+        _login_fails.pop(key, None)
+    return recent
+
+
+def _require_strong_password(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(status_code=400, detail=f"كلمة المرور لازم تكون {MIN_PASSWORD_LENGTH} حروف أو أرقام على الأقل")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     print(f"[UNHANDLED] {request.method} {request.url.path} -> {type(exc).__name__}: {exc}")
@@ -954,6 +1002,7 @@ def health_check():
 # Auth Routes
 @app.post("/api/auth/register")
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    _require_strong_password(payload.password)
     email_clean = payload.email.strip().lower()
     if db.query(User).filter(func.lower(func.trim(User.email)) == email_clean).first():
         raise HTTPException(status_code=400, detail="البريد الإلكتروني مسجل بالفعل")
@@ -990,25 +1039,36 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
     db.refresh(user)
 
-    token = create_access_token(user.id, user.role)
+    token = create_access_token(user.id, user.role, user.token_version or 0)
     _append_activity_log(user.full_name, "إنشاء حساب", f"الدور: {user.role}", db)
     return {"access_token": token, "user": serialize_user(user)}
 
 
 @app.post("/api/auth/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     email_clean = (payload.email or "").strip().lower()
+    limits = _login_limits(request, email_clean[:200])
+    if any(len(_recent_fails(key)) >= maximum for key, maximum in limits):
+        raise HTTPException(status_code=429, detail="محاولات دخول كتير غلط. استنى ربع ساعة وحاول تاني")
+
+    def failed() -> None:
+        for key, _ in limits:
+            _login_fails.setdefault(key, []).append(time.time())
+
     user = db.query(User).filter(func.lower(func.trim(User.email)) == email_clean).first()
     if not user:
         if AUTH_DEBUG:
             print(f"[AUTH] login failed: user not found ({email_clean})")
+        failed()
         raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
     if not verify_password(payload.password, user.password_hash):
         if AUTH_DEBUG:
             print(f"[AUTH] login failed: bad password for {email_clean}")
+        failed()
         raise HTTPException(status_code=401, detail="البريد الإلكتروني أو كلمة المرور غير صحيحة")
 
-    token = create_access_token(user.id, user.role)
+    _login_fails.pop(limits[0][0], None)
+    token = create_access_token(user.id, user.role, user.token_version or 0)
     return {"access_token": token, "user": serialize_user(user)}
 
 
@@ -1022,7 +1082,9 @@ def reset_password_for_owner(
     target = db.query(User).filter(func.lower(func.trim(User.email)) == email_clean).first()
     if not target:
         raise HTTPException(status_code=404, detail="المستخدم غير موجود")
+    _require_strong_password(payload.new_password)
     target.password_hash = hash_password(payload.new_password)
+    target.token_version = (target.token_version or 0) + 1
     db.commit()
     _append_activity_log(current_user.full_name, "إعادة تعيين كلمة مرور", target.email, db)
     return {"ok": True}
@@ -1034,7 +1096,9 @@ def me(current_user: User = Depends(get_current_user)):
 
 
 @app.post("/api/auth/logout")
-def logout(current_user: User = Depends(get_current_user)):
+def logout(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    current_user.token_version = (current_user.token_version or 0) + 1
+    db.commit()
     return {"ok": True, "user_id": current_user.id}
 
 
