@@ -413,16 +413,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const ownerUsersRoleList = document.getElementById("ownerUsersRoleList");
 
   let curriculumData = [
-    { subject: "لغة عربية", lesson: "الأدب في العصر الأموي - اسم المفعول - البطل الحر - المحسنات البديعية" },
-    { subject: "لغة إنجليزية", lesson: "Unit 5 L.1" },
-    { subject: "علوم متكاملة", lesson: "التفاعلات الكيميائية في الغلاف الجوي" },
-    { subject: "فلسفة ومنطق", lesson: "الموقف الفلسفي - مربع ارسطو" },
-    { subject: "لغة فرنسية", lesson: "(Unité 2 - Leçon 3)" },
+    { subject: "لغة عربية", lesson: "الشعر في العصر الأموي - اسم الفاعل وصيغ المبالغة - الاستعارة التصريحية" },
+    { subject: "لغة إنجليزية", lesson: "Unit 6: Job Hunting" },
+    { subject: "علوم متكاملة", lesson: "الغلاف الجوي ودور العلم في استدامته" },
+    { subject: "فلسفة ومنطق", lesson: "الاستدلال غير المباشر (القياس)" },
+    { subject: "لغة فرنسية", lesson: "Ma routine quotidienne (Unité 3 - Leçon 4)" },
     { subject: "لغة ألمانية", lesson: "Familie und Freunde" },
-    { subject: "رياضيات", lesson: "اشارة الدالة - الزوايا المنتسبة - تطبيقات التشابه في الدائرة" },
-    { subject: "تاريخ", lesson: "الحياة الادارية والسياسية في مصر الفرعونية" },
-    { subject: "برمجة", lesson: "الدوائر المنطقية" },
-    { subject: "تربية دينية إسلامية", lesson: "الرسول صلى الله عليه وسلم زوجا" },
+    { subject: "رياضيات", lesson: "متباينات الدرجة الثانية - منصفات الزوايا والأجزاء المتناسبة - إيجاد قياس الزاوية من إحدى نسبها المثلثية" },
+    { subject: "تاريخ", lesson: "الحياة الثقافية والفكرية" },
+    { subject: "برمجة", lesson: "عملية التحسين التكراري والتفكير التصميمي" },
+    { subject: "تربية دينية إسلامية", lesson: "الرسول صلى الله عليه وسلم صاحبًا" },
     { subject: "تربية دينية مسيحية", lesson: "المحبة المسيحية وقبول الآخر" },
     { subject: "أنشطة", lesson: "الأنشطة المدرسية والطلابية" }
   ];
