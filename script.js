@@ -1772,7 +1772,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ===================== الملخصات =====================
-  const MAX_SUMMARY_BYTES = 5 * 1024 * 1024;
+  // السيرفر بيحدد: 50 ميجا لو الـ Bucket متوصل، و5 لو لسه
+  let maxSummaryBytes = 5 * 1024 * 1024;
+  let directUpload = false;
+  const summaryMaxSize = document.getElementById("summaryMaxSize");
   const summaryForm = document.getElementById("summaryForm");
   const summarySubjectSelect = document.getElementById("summarySubjectSelect");
   const summaryTitleInput = document.getElementById("summaryTitleInput");
@@ -1799,7 +1802,11 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/summaries`, { headers: authHeaders() });
       if (!res.ok) throw new Error("Bad response");
-      summariesData = (await res.json()).summaries;
+      const payload = await res.json();
+      summariesData = payload.summaries;
+      directUpload = Boolean(payload.direct_upload);
+      maxSummaryBytes = payload.max_bytes || maxSummaryBytes;
+      summaryMaxSize.textContent = Math.round(maxSummaryBytes / 1024 / 1024);
       summariesFailed = false;
     } catch (_) {
       summariesFailed = true;
@@ -1848,7 +1855,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await fetch(`${API_BASE_URL}/api/summaries/${item.id}/link`, { method: "POST", headers: authHeaders() });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(extractErrorMessage(data, "تعذر فتح الملف"));
-      const url = `${API_BASE_URL}${data.path}`;
+      const url = data.url || `${API_BASE_URL}${data.path}`;
       if (tab) tab.location.replace(url);
       else window.location.assign(url);
     } catch (err) {
@@ -1873,7 +1880,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // الصور الكبيرة (صور الموبايل) بتتصغر تلقائي، والـ PDF بيترفع زي ما هو
   function readSummaryFile(file) {
-    if (file.size <= MAX_SUMMARY_BYTES) {
+    if (file.size <= maxSummaryBytes) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error("فشل قراءة الملف"));
@@ -1883,6 +1890,49 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (file.type.startsWith("image/")) return compressImageFileToDataURL(file, 2400, 0.85);
     return Promise.reject(new Error(`الملف «${file.name}» أكبر من 5 ميجابايت`));
+  }
+
+  async function postSummaryJSON(path, body, fallback) {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(extractErrorMessage(data, fallback));
+    return data;
+  }
+
+  // XHR بدل fetch عشان نقدر نعرض نسبة الرفع للملفات الكبيرة
+  function sendToBucket(url, fields, file, onProgress) {
+    return new Promise((resolve, reject) => {
+      const form = new FormData();
+      Object.entries(fields).forEach(([name, value]) => form.append(name, value));
+      form.append("file", file);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.floor((e.loaded / e.total) * 100)); };
+      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error("التخزين رفض الملف. حاول تاني")));
+      xhr.onerror = () => reject(new Error("الرفع فشل. تأكد من النت وحاول تاني"));
+      xhr.send(form);
+    });
+  }
+
+  async function uploadSummary(file, details, onProgress) {
+    if (!directUpload) {
+      return postSummaryJSON("/api/summaries", { ...details, data: await readSummaryFile(file) }, "تعذر رفع الملف");
+    }
+    if (file.size > maxSummaryBytes) throw new Error(`الملف «${file.name}» أكبر من 50 ميجابايت`);
+    const type = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "");
+    const upload = await postSummaryJSON("/api/summaries/upload", { ...details, content_type: type, size: file.size }, "تعذر رفع الملف");
+    try {
+      await sendToBucket(upload.url, upload.fields, file, onProgress);
+    } catch (err) {
+      // نمسح السجل الناقص عشان ميتحسبش من مساحة الطالب
+      await fetch(`${API_BASE_URL}/api/summaries/${upload.id}`, { method: "DELETE", headers: authHeaders() }).catch(() => {});
+      throw err;
+    }
+    return postSummaryJSON(`/api/summaries/${upload.id}/complete`, null, "تعذر تأكيد الرفع");
   }
 
   summaryFilterSelect.addEventListener("change", renderSummaries);
@@ -1897,19 +1947,16 @@ document.addEventListener("DOMContentLoaded", () => {
     let done = 0;
     try {
       for (const file of files) {
-        summarySubmitBtn.textContent = `جاري الرفع ${done + 1} من ${files.length}...`;
-        const res = await fetch(`${API_BASE_URL}/api/summaries`, {
-          method: "POST",
-          headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            subject: summarySubjectSelect.value,
-            title: files.length > 1 ? `${title.slice(0, 190)} (${done + 1})` : title,
-            filename: file.name,
-            data: await readSummaryFile(file)
-          })
+        const label = `جاري الرفع ${done + 1} من ${files.length}`;
+        summarySubmitBtn.textContent = `${label}...`;
+        const details = {
+          subject: summarySubjectSelect.value,
+          title: files.length > 1 ? `${title.slice(0, 190)} (${done + 1})` : title,
+          filename: file.name
+        };
+        const data = await uploadSummary(file, details, (percent) => {
+          summarySubmitBtn.textContent = `${label} (${percent}%)`;
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(extractErrorMessage(data, "تعذر رفع الملف"));
         summariesData = data.summaries;
         done += 1;
       }

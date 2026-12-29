@@ -3,3 +3,4 @@ uvicorn[standard]
 pydantic[email]
 SQLAlchemy
 psycopg2-binary
+boto3

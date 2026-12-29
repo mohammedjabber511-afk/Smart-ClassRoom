@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://smart-classroom-production-84acd261.up.railway.app; object-src 'none'; base-uri 'self';"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://smart-classroom-production-84acd261.up.railway.app https://*.storageapi.dev https://*.storage.railway.app https://storage.railway.app; object-src 'none'; base-uri 'self';"
   />
   <title>الفصل الذكي — Smart Classroom</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@800&display=swap" />
@@ -382,7 +382,7 @@
         <select id="summarySubjectSelect" class="input-field" required></select>
         <label for="summaryTitleInput">عنوان الملخص</label>
         <input id="summaryTitleInput" class="input-field" type="text" maxlength="200" placeholder="مثال: ملخص الوحدة الأولى" required />
-        <label for="summaryFilesInput">الملفات (صور أو PDF، الحد الأقصى 5 ميجابايت للملف)</label>
+        <label for="summaryFilesInput">الملفات (صور أو PDF، الحد الأقصى <span id="summaryMaxSize">5</span> ميجابايت للملف)</label>
         <input id="summaryFilesInput" class="input-field" type="file" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" multiple required />
         <button id="summarySubmitBtn" class="btn btn-primary" type="submit">رفع الملخص</button>
       </form>
@@ -721,6 +721,6 @@
   <footer class="site-footer">
     <p>© جميع الحقوق محفوظة — by Ziad Mohamed / Mohamed Mahmoud / Mohamed Jabber</p>
   </footer>
-  <script src="script.js?v=23"></script>
+  <script src="script.js?v=24"></script>
 </body>
 </html>

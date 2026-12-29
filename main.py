@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import base64
 import binascii
 import hashlib
@@ -249,7 +249,9 @@ class Summary(Base):
     filename = Column(String(200), nullable=False)
     content_type = Column(String(50), nullable=False)
     size = Column(Integer, nullable=False)
-    data = Column(LargeBinary, nullable=False)
+    data = Column(LargeBinary, nullable=False)  # فاضي لو الملف في الـ Bucket
+    storage_key = Column(String(300), nullable=True)
+    pending = Column(Boolean, nullable=True)  # True لحد ما الرفع على الـ Bucket يتأكد
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
@@ -892,6 +894,14 @@ class SummaryCreateRequest(BaseModel):
     title: str
     filename: str
     data: str = Field(max_length=7_100_000)
+
+
+class SummaryUploadRequest(BaseModel):
+    subject: str
+    title: str
+    filename: str
+    content_type: str
+    size: int
 
 
 class LogsSubtabsUpdateRequest(BaseModel):
@@ -1618,7 +1628,11 @@ def grade_essays(
 
 
 # Summaries Routes
-MAX_SUMMARY_BYTES = 5 * 1024 * 1024
+MAX_SUMMARY_BYTES = 5 * 1024 * 1024          # من غير Bucket (التخزين في قاعدة البيانات)
+MAX_BUCKET_BYTES = 50 * 1024 * 1024
+MAX_BUCKET_BYTES_PER_USER = 500 * 1024 * 1024
+UPLOAD_LINK_SECONDS = 900
+SUMMARY_TYPES = ("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp")
 MAX_SUMMARIES_PER_USER = 40
 SUMMARY_LINK_SECONDS = 600
 
@@ -1638,12 +1652,62 @@ def _detect_summary_type(data: bytes) -> Optional[str]:
     return None
 
 
+def _env(*names: str) -> str:
+    return next((os.getenv(n, "").strip() for n in names if os.getenv(n, "").strip()), "")
+
+
+BUCKET_NAME = _env("BUCKET", "AWS_S3_BUCKET_NAME", "S3_BUCKET")
+_s3 = None
+if BUCKET_NAME:
+    try:
+        import boto3
+        from botocore.config import Config as BotoConfig
+
+        _s3 = boto3.client(
+            "s3",
+            endpoint_url=_env("ENDPOINT", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL") or None,
+            aws_access_key_id=_env("ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID"),
+            aws_secret_access_key=_env("SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY"),
+            region_name=_env("REGION", "AWS_DEFAULT_REGION") or "auto",
+            config=BotoConfig(
+                signature_version="s3v4",
+                s3={"addressing_style": _env("S3_ADDRESSING_STYLE") or "virtual"},
+            ),
+        )
+        print("[STORAGE] summaries are stored in the bucket (up to 50 MB)")
+    except Exception as exc:
+        print(f"[STORAGE] bucket setup failed: {type(exc).__name__}: {exc}")
+else:
+    print("[STORAGE] BUCKET is not set: summaries are stored in the database (up to 5 MB)")
+
+
+def _remove_object(key: Optional[str]) -> None:
+    if not key or not _s3:
+        return
+    try:
+        _s3.delete_object(Bucket=BUCKET_NAME, Key=key)
+    except Exception as exc:
+        print(f"[STORAGE] could not delete {key}: {type(exc).__name__}: {exc}")
+
+
+def _drop_stale_uploads(db: Session, user_id: int) -> None:
+    # رفعات بدأت ومكملتش
+    limit = datetime.now(timezone.utc) - timedelta(seconds=UPLOAD_LINK_SECONDS * 2)
+    rows = db.query(Summary.id, Summary.storage_key).filter(
+        Summary.user_id == user_id, Summary.pending.is_(True), Summary.created_at < limit
+    ).all()
+    for row in rows:
+        _remove_object(row.storage_key)
+        db.query(Summary).filter(Summary.id == row.id).delete(synchronize_session=False)
+    db.commit()
+
+
 def _summaries_payload(db: Session, current_user: User) -> list[dict[str, Any]]:
     is_staff = _user_role(current_user) in STAFF_ROLES
     rows = db.query(
         Summary.id, Summary.user_id, Summary.author, Summary.subject, Summary.title,
         Summary.filename, Summary.content_type, Summary.size, Summary.created_at,
-    ).order_by(Summary.id.desc()).all()
+    ).filter(Summary.pending.isnot(True)).order_by(Summary.id.desc()).all()
     return [
         {
             "id": r.id,
@@ -1667,6 +1731,92 @@ def _summary_signature(summary_id: int, expires: int) -> str:
 
 @app.get("/api/summaries")
 def list_summaries(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return {
+        "ok": True,
+        "summaries": _summaries_payload(db, current_user),
+        "direct_upload": bool(_s3),
+        "max_bytes": MAX_BUCKET_BYTES if _s3 else MAX_SUMMARY_BYTES,
+    }
+
+
+@app.post("/api/summaries/upload")
+def start_summary_upload(
+    payload: SummaryUploadRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not _s3:
+        raise HTTPException(status_code=503, detail="تخزين الملفات الكبيرة غير مفعّل")
+    title = payload.title.strip()
+    subject = payload.subject.strip()
+    if not title or not subject:
+        raise HTTPException(status_code=400, detail="اكتب عنوان الملخص واختر المادة")
+    if payload.content_type not in SUMMARY_TYPES:
+        raise HTTPException(status_code=400, detail="مسموح بالصور وملفات PDF فقط")
+    if not 0 < payload.size <= MAX_BUCKET_BYTES:
+        raise HTTPException(status_code=400, detail="حجم الملف أكبر من 50 ميجابايت")
+
+    _drop_stale_uploads(db, current_user.id)
+    count, used = db.query(func.count(Summary.id), func.coalesce(func.sum(Summary.size), 0)).filter(
+        Summary.user_id == current_user.id
+    ).one()
+    if count >= MAX_SUMMARIES_PER_USER:
+        raise HTTPException(status_code=400, detail=f"وصلت للحد الأقصى ({MAX_SUMMARIES_PER_USER} ملف). احذف ملف قديم الأول")
+    if used + payload.size > MAX_BUCKET_BYTES_PER_USER:
+        raise HTTPException(status_code=400, detail="مساحتك (500 ميجابايت) خلصت. احذف ملف قديم الأول")
+
+    key = f"summaries/{current_user.id}/{secrets.token_hex(16)}"
+    row = Summary(
+        user_id=current_user.id,
+        author=current_user.full_name,
+        subject=subject[:100],
+        title=title[:200],
+        filename=payload.filename.strip()[-200:] or "summary",
+        content_type=payload.content_type,
+        size=payload.size,
+        data=b"",
+        storage_key=key,
+        pending=True,
+    )
+    db.add(row)
+    db.commit()
+    # التوقيع بيحدد المكان والنوع وأقصى حجم، فمحدش يقدر يرفع غير اللي اتوافق عليه
+    post = _s3.generate_presigned_post(
+        BUCKET_NAME,
+        key,
+        Fields={"Content-Type": payload.content_type},
+        Conditions=[{"Content-Type": payload.content_type}, ["content-length-range", 1, payload.size]],
+        ExpiresIn=UPLOAD_LINK_SECONDS,
+    )
+    return {"ok": True, "id": row.id, "url": post["url"], "fields": post["fields"]}
+
+
+@app.post("/api/summaries/{summary_id}/complete")
+def finish_summary_upload(
+    summary_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = db.query(Summary).filter(Summary.id == summary_id, Summary.user_id == current_user.id).first()
+    if not row or not row.storage_key or not _s3:
+        raise HTTPException(status_code=404, detail="الملف غير موجود")
+    if row.pending:
+        try:
+            head = _s3.get_object(Bucket=BUCKET_NAME, Key=row.storage_key, Range="bytes=0-15")
+            first_bytes = head["Body"].read()
+            size = int(head["ContentRange"].rsplit("/", 1)[1])
+        except Exception as exc:
+            print(f"[STORAGE] upload check failed: {type(exc).__name__}: {exc}")
+            raise HTTPException(status_code=400, detail="الملف موصلش للتخزين. حاول ترفعه تاني")
+        if size > MAX_BUCKET_BYTES or _detect_summary_type(first_bytes) != row.content_type:
+            _remove_object(row.storage_key)
+            db.delete(row)
+            db.commit()
+            raise HTTPException(status_code=400, detail="محتوى الملف مش صورة ولا PDF سليم")
+        row.size = size
+        row.pending = False
+        db.commit()
+        _append_activity_log(current_user.full_name, "رفع ملخص", f"{row.subject} - {row.title}", db)
     return {"ok": True, "summaries": _summaries_payload(db, current_user)}
 
 
@@ -1712,8 +1862,25 @@ def summary_link(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if not db.query(Summary.id).filter(Summary.id == summary_id).first():
+    row = db.query(Summary.storage_key, Summary.filename, Summary.content_type).filter(
+        Summary.id == summary_id, Summary.pending.isnot(True)
+    ).first()
+    if not row:
         raise HTTPException(status_code=404, detail="الملف غير موجود")
+    if row.storage_key:
+        if not _s3:
+            raise HTTPException(status_code=503, detail="تخزين الملفات غير متاح حالياً")
+        url = _s3.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": BUCKET_NAME,
+                "Key": row.storage_key,
+                "ResponseContentType": row.content_type,
+                "ResponseContentDisposition": f"inline; filename*=UTF-8''{url_quote(row.filename, safe='')}",
+            },
+            ExpiresIn=SUMMARY_LINK_SECONDS,
+        )
+        return {"ok": True, "url": url}
     # رابط مؤقت عشان الملف يفتح في تاب جديدة من غير ما التوكن يظهر في العنوان
     expires = int(datetime.now(timezone.utc).timestamp()) + SUMMARY_LINK_SECONDS
     signature = _summary_signature(summary_id, expires)
@@ -1745,11 +1912,12 @@ def delete_summary(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    row = db.query(Summary.user_id, Summary.title).filter(Summary.id == summary_id).first()
+    row = db.query(Summary.user_id, Summary.title, Summary.storage_key).filter(Summary.id == summary_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="الملف غير موجود")
     if row.user_id != current_user.id and _user_role(current_user) not in STAFF_ROLES:
         raise HTTPException(status_code=403, detail="تقدر تحذف ملخصاتك أنت بس")
+    _remove_object(row.storage_key)
     db.query(Summary).filter(Summary.id == summary_id).delete(synchronize_session=False)
     db.commit()
     _append_activity_log(current_user.full_name, "حذف ملخص", row.title, db)
