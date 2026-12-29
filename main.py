@@ -1681,6 +1681,28 @@ else:
     print("[STORAGE] BUCKET is not set: summaries are stored in the database (up to 5 MB)")
 
 
+def _allow_browser_uploads() -> None:
+    # من غير القاعدة دي المتصفح بيرفض يرفع من الموقع على الـ Bucket
+    if not _s3:
+        return
+    try:
+        _s3.put_bucket_cors(
+            Bucket=BUCKET_NAME,
+            CORSConfiguration={"CORSRules": [{
+                "AllowedOrigins": list(ALLOWED_ORIGINS),
+                "AllowedMethods": ["GET", "HEAD", "POST", "PUT"],
+                "AllowedHeaders": ["*"],
+                "MaxAgeSeconds": 3000,
+            }]},
+        )
+        print(f"[STORAGE] bucket CORS set for: {', '.join(ALLOWED_ORIGINS)}")
+    except Exception as exc:
+        print(f"[STORAGE] could not set bucket CORS: {type(exc).__name__}: {exc}")
+
+
+_allow_browser_uploads()
+
+
 def _remove_object(key: Optional[str]) -> None:
     if not key or not _s3:
         return
