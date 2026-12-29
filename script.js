@@ -413,7 +413,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const ownerUsersRoleList = document.getElementById("ownerUsersRoleList");
 
   let curriculumData = [
-    { subject: "لغة عربية", lesson: "الشعر في العصر الأموي - اسم الفاعل وصيغ المبالغة - الاستعارة التصريحية" },
+    { subject: "لغة عربية", lesson: "الشعر في العصر الأموي - اسم المفعول - الاستعارة التصريحية" },
     { subject: "لغة إنجليزية", lesson: "Unit 6: Job Hunting" },
     { subject: "علوم متكاملة", lesson: "الغلاف الجوي ودور العلم في استدامته" },
     { subject: "فلسفة ومنطق", lesson: "الاستدلال غير المباشر (القياس)" },
